@@ -11,6 +11,7 @@ import * as lock from './lock.js';
 import { pinSheet, importFile, undoImport } from './forms4.js';
 import { entriesCsv, monthReportPdf, backupJson, download } from './io.js';
 import { accountRender } from './account.js';
+import * as install from './install.js';
 import { budgetSheet, goalSheet, goalDepositSheet, healthParamsSheet } from './forms3.js';
 import { cardSheet, invoiceSheet, billSheet, payBillSheet, debtSheet, debtPaySheet } from './forms2.js';
 
@@ -47,6 +48,13 @@ function entryRow(e, d) {
 }
 const wireEntries = (el, d) => el.querySelectorAll('[data-entry]').forEach(b => b.addEventListener('click', () => entrySheet(d.entries.find(e => e.id === b.dataset.entry))));
 
+function bindInstall(el) {
+  el.querySelector('#inst-go')?.addEventListener('click', async () => {
+    const r = await install.promptInstall();
+    if (r === 'accepted') toast('Instalando o app…'); else if (r === 'dismissed') toast('Instalação cancelada.'); else toast('O navegador não ofereceu a instalação agora. Use o menu ⋮ → Instalar app.');
+  });
+  el.querySelector('#inst-x')?.addEventListener('click', () => { install.dismissBanner(); el.querySelector('#inst-banner')?.remove(); });
+}
 export const routes = {
   inicio: { title: 'Início', render: async el => {
     const d = await load(), ym = monthOf(todayISO()), x = await load4();
@@ -59,8 +67,10 @@ export const routes = {
     const proj = (d.accounts.length || d.entries.length) ? projection({ entries: d.entries, bills: x.bills, cards: x.cards, debts: x.debts }, todayISO()) : null;
     const top = byCategory(d.entries, ym, 'expense').slice(0, 3);
     const recent = [...d.entries].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 5);
+    const instBanner = install.state() === 'available' && !install.dismissedBanner()
+      ? `<section class="glass card" id="inst-banner"><div class="between"><div><b>Instalar o Prosperity</b><p class="muted">Abra da tela inicial, em tela cheia.</p></div><div class="actions"><button class="btn sm" id="inst-go" type="button">Instalar</button><button class="btn ghost sm" id="inst-x" type="button" aria-label="Dispensar">Agora não</button></div></div></section>` : '';
     el.innerHTML = `
-      <section class="glass card"><h2>Saldo total</h2><p class="big">${money(total)}</p>
+      ${instBanner}<section class="glass card"><h2>Saldo total</h2><p class="big">${money(total)}</p>
         <p class="muted">${active.length ? `${active.length} conta(s) ativa(s)` : 'Nenhuma conta ainda.'}</p></section>
       <div class="grid2">
         <section class="glass card"><h2>Receitas do mês</h2><p class="big sm">${money(sum.income, 'pos')}</p></section>
@@ -75,6 +85,7 @@ export const routes = {
       ${recent.length ? `<section class="glass card list"><h2 style="padding-top:12px">Últimos lançamentos</h2>${recent.map(e => entryRow(e, d)).join('')}</section>` : ''}
       <a class="glass card block" href="#/saude"><div class="between"><div><h2 style="margin:0">Nota da família</h2><p class="big">${h.score == null ? '—' : `<span class="score ${h.level}">${h.score}</span><small class="muted"> / 100 · ${LEVEL_LABEL[h.level]}</small>`}</p>${h.score == null ? '<p class="muted">Faltam dados para calcular.</p>' : h.covered < 1 ? `<p class="muted">Parcial: ${Math.round(h.covered * 100)}% dos pesos avaliados</p>` : ''}</div>${ICON.chev}</div></a>`;
     wireEntries(el, d);
+    bindInstall(el);
   } },
 
   lancamentos: { title: 'Lançamentos', render: async el => {
@@ -359,6 +370,7 @@ export const routes = {
     const seg = (key, o) => `<div class="seg" role="group" data-key="${key}">${o.map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${String(s[key] === v)}">${t}</button>`).join('')}</div>`;
     const sw = (key, label, small) => `<div class="row"><div class="l"><b>${label}</b><small>${small}</small></div><label class="switch"><input type="checkbox" data-sw="${key}" ${s[key] ? 'checked' : ''} aria-label="${label}"><i></i></label></div>`;
     el.innerHTML = `
+      ${install.cardHtml()}
       <section class="glass card list">
         <a class="row item" href="#/conta"><i class="dot none"></i><div class="l"><b>Conta e família</b><small>Entrar, convidar membros, sincronização</small></div>${ICON.chev}</a>
         <a class="row item" href="#/contas"><i class="dot none"></i><div class="l"><b>Contas</b><small>Saldos, reserva de emergência, arquivar</small></div>${ICON.chev}</a>
@@ -396,6 +408,7 @@ export const routes = {
       g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     }));
     el.querySelectorAll('[data-sw]').forEach(i => i.addEventListener('change', () => settings.set({ [i.dataset.sw]: i.checked })));
+    bindInstall(el);
     const file = el.querySelector('#bgfile'); let target = 'light';
     el.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', () => { target = b.dataset.bg; file.value = ''; file.click(); }));
     el.querySelectorAll('[data-bgclear]').forEach(b => b.addEventListener('click', async () => { await settings.clearBackground(b.dataset.bgclear); toast('Fundo padrão restaurado'); }));

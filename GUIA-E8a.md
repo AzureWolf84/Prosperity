@@ -36,3 +36,9 @@ Suba todos os arquivos deste zip na raiz do repositório, sem pastas (a pasta `v
 - Regressão: e3 (36), e4 (41), e5 (35), e7 (64), e6 (26, 4 execuções) e testes puros de cálculo.
 - Tela Conta: renderiza sem erros de console (login).
 - Não testado: autenticação real, RPCs com usuário logado (a sandbox não consegue criar usuário no projeto compartilhado sem sua autorização).
+
+## Opção de instalar o app (adicionada)
+- **Android/Chrome/Edge:** cartão "Instalar o Prosperity" em Mais e faixa dispensável no Início; um toque abre o diálogo nativo de instalação.
+- **iPhone/iPad:** instrução Compartilhar → Adicionar à Tela de Início (o iOS não permite botão).
+- **Já instalado:** mostra "App instalado". Arquivo local (file://) não instala: precisa do endereço https do Pages.
+- Service worker `prosperity-e8a-2`: toque em "Atualizar" quando aparecer. Testado com evento sintético (10/10); instalação real em Android não testada aqui.

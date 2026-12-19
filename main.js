@@ -1,3 +1,4 @@
+import * as install from './install.js';
 import * as db from './db.js';
 import * as settings from './settings.js';
 import { routes } from './views.js';
@@ -38,6 +39,7 @@ async function navigate(opts = {}) {
 }
 addEventListener('hashchange', () => navigate());
 db.onChange(() => { if (appReady) navigate({ static: true }); });
+install.onChange(() => { if (appReady && /^(#\/?(inicio|mais)?)?$/.test(location.hash)) navigate({ static: true }); });
 let lastHide = settings.get().hide;
 settings.subscribe(st => { paintEye(); if (st.hide !== lastHide) { lastHide = st.hide; if (appReady) navigate({ static: true }); } });
 

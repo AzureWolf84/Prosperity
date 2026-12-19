@@ -1,7 +1,7 @@
 // Service worker: pré-cache atômico + cache-first. Nova versão só ativa quando o usuário aceita (evita mistura de módulos).
-const VERSION = 'prosperity-e8a-1';
+const VERSION = 'prosperity-e8a-2';
 const ASSETS = [
-  './auth.js', './account.js', './supabase-js-2.47.10.umd.js',
+  './install.js', './auth.js', './account.js', './supabase-js-2.47.10.umd.js',
   './', './index.html', './manifest.webmanifest',
   './app.css', './tokens.css', './lottie_light.min.js', './splash.lottie.json',
   './main.js', './db.js', './settings.js', './util.js', './views.js', './ui.js', './forms.js', './forms2.js', './forms3.js', './forms4.js', './io.js', './lock.js', './health.js', './confetti.js', './calc.js',
