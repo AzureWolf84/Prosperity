@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prosperity</title>
+<meta name="description" content="Finanças da família: controle de gastos e saúde financeira, mesmo sem internet.">
+<meta name="theme-color" content="#0E4A57">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Prosperity">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script>
+/* Aplica tema e Modo leve antes da primeira pintura (evita "piscar"). Falha silenciosa. */
+try {
+  var s = JSON.parse(localStorage.getItem('prosperity.settings.v1') || '{}'), r = document.documentElement;
+  if (s.theme === 'light' || s.theme === 'dark') r.setAttribute('data-theme', s.theme);
+  var n = navigator, weak = (n.deviceMemory && n.deviceMemory <= 2) || (n.hardwareConcurrency && n.hardwareConcurrency <= 2) || (n.connection && n.connection.saveData);
+  if (localStorage.getItem('prosperity.lock') === '1') r.classList.add('locked');
+  if (s.lite === 'on' || ((s.lite === undefined || s.lite === 'auto') && weak)) r.classList.add('lite');
+} catch (e) {}
+</script>
+</head>
+<body>
+<div id="bg" aria-hidden="true"></div>
+
+<div id="lock" role="dialog" aria-modal="true" aria-labelledby="lock-t">
+  <div class="box glass">
+    <img src="icon-192.png" alt="" width="64" height="64">
+    <h1 id="lock-t">Prosperity bloqueado</h1>
+    <form id="lock-f" autocomplete="off">
+      <label for="lock-pin" class="sr">PIN</label>
+      <input id="lock-pin" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="6" pattern="[0-9]*" placeholder="PIN" aria-describedby="lock-err">
+      <p id="lock-err" class="err" role="alert"></p>
+      <button class="btn" type="submit">Desbloquear</button>
+    </form>
+    <button id="lock-bio" class="btn ghost" type="button" hidden>Usar digital ou rosto</button>
+    <button id="lock-forgot" class="linkbtn" type="button">Esqueci o PIN</button>
+  </div>
+</div>
+
+<div id="splash" role="status" aria-live="polite" aria-label="Carregando Prosperity">
+  <div id="lottie"></div>
+  <p class="splash-name">Prosperity</p>
+</div>
+
+<div class="app" id="app">
+  <header class="top">
+    <div class="tl"><a id="back" class="icon-btn flat" hidden aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><h1 id="title">Início</h1></div>
+    <button id="btn-hide" class="icon-btn" type="button" aria-pressed="false" aria-label="Ocultar valores"></button>
+  </header>
+  <main id="view" tabindex="-1"></main>
+</div>
+
+<nav class="nav" aria-label="Principal">
+  <div class="in">
+    <a href="#/inicio" data-route="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z"/></svg><span>Início</span></a>
+    <a href="#/lancamentos" data-route="lancamentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Lançamentos</span></a>
+    <button type="button" class="fab-slot" id="btn-add" aria-label="Novo lançamento"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
+    <a href="#/saude" data-route="saude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Saúde</span></a>
+    <a href="#/mais" data-route="mais"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>Mais</span></a>
+  </div>
+</nav>
+
+<div id="sheet-root"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="lottie_light.min.js"></script>
+<script type="module" src="main.js"></script>
+<noscript><p style="padding:24px">O Prosperity precisa de JavaScript.</p></noscript>
+</body>
+</html>

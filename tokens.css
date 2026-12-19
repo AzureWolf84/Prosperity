@@ -1,0 +1,98 @@
+/* Prosperity — tokens de design (E0). Claro por padrão; escuro via prefers-color-scheme ou data-theme. */
+:root {
+  /* paleta de marca (fixa) */
+  --petrol-900: #0B3A45;
+  --petrol-700: #0E4A57;
+  --petrol-500: #1B7C8E;
+  --sky-400: #4FB3E8;
+  --ice-100: #CDEBF1;
+  --gold-400: #E3B04B;
+  --gold-600: #C9972B;
+
+  /* tema claro */
+  --text-primary: #0B2A31;
+  --text-secondary: #2F5560;
+  --on-accent: #FFFFFF;
+  --accent: #0E4A57;
+  --accent-soft: #1B7C8E;
+  --gold: #8A6310;           /* ouro como texto no claro */
+  --income: #1E7A4E;
+  --expense: #B93A32;
+  --warn: #8A5A00;
+  --income-fill: #2E9E6B;    /* barras e ícones, nunca texto */
+  --expense-fill: #D9534F;
+  --warn-fill: #E0A100;
+  --glass-bg: rgba(255, 255, 255, 0.93);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-blur: 14px;
+  --nav-bg: rgba(255, 255, 255, 0.95);
+  --page-fallback: linear-gradient(160deg, #CDEBF1 0%, #8CC7D3 100%);
+
+  /* forma e movimento */
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-screen: 250ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --text-primary: #F2FAFB;
+    --text-secondary: #B9D8DE;
+    --on-accent: #062A33;
+    --accent: #4FB3E8;
+    --accent-soft: #7CC8F0;
+    --gold: #E3B04B;
+    --income: #5FD39A;
+    --expense: #FF8E88;
+    --warn: #F2C14E;
+    --glass-bg: rgba(6, 36, 44, 0.86);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --nav-bg: rgba(6, 36, 44, 0.90);
+    --page-fallback: linear-gradient(160deg, #0B3A45 0%, #04161B 100%);
+  }
+}
+:root[data-theme="dark"] {
+  --text-primary: #F2FAFB;
+  --text-secondary: #B9D8DE;
+  --on-accent: #062A33;
+  --accent: #4FB3E8;
+  --accent-soft: #7CC8F0;
+  --gold: #E3B04B;
+  --income: #5FD39A;
+  --expense: #FF8E88;
+  --warn: #F2C14E;
+  --glass-bg: rgba(6, 36, 44, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --nav-bg: rgba(6, 36, 44, 0.90);
+  --page-fallback: linear-gradient(160deg, #0B3A45 0%, #04161B 100%);
+}
+
+/* Modo leve: sem desfoque, sem transparência, sem animações pesadas */
+:root.lite {
+  --glass-blur: 0px;
+  --glass-bg: #F4FAFB;
+  --nav-bg: #F4FAFB;
+  --glass-border: rgba(14, 74, 87, 0.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root.lite:not([data-theme="light"]) { --glass-bg: #0A2D36; --nav-bg: #0A2D36; --glass-border: rgba(255, 255, 255, 0.16); }
+}
+:root.lite[data-theme="dark"] { --glass-bg: #0A2D36; --nav-bg: #0A2D36; --glass-border: rgba(255, 255, 255, 0.16); }
+
+/* Reduzir movimento do sistema: tudo estático */
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-screen: 0ms; }
+}
+
+.glass {
+  background: var(--glass-bg);
+  border: 0.5px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+  color: var(--text-primary);
+}
