@@ -1,23 +1,15 @@
 // E8b — sincronização bidirecional offline-first.
-//   envio:   fila local (outbox) → servidor, na ordem das dependências (FK), em lotes; erros definitivos ficam em quarentena
+//   envio:   fila local (outbox) → servidor, em lotes; erros definitivos ficam em quarentena
 //   leitura: cursor `seq` por tabela (com sobreposição, porque o seq é atribuído antes do commit) → espelho local
 //   tempo real: eventos do Postgres só disparam uma leitura (o servidor continua sendo a fonte da verdade)
 // Sem sessão ou sem família o app permanece 100% local: nada aqui roda e o SDK nem é carregado.
 import * as db from './db.js';
 import * as auth from './auth.js';
 
-const ORDER = ['accounts', 'categories', 'cards', 'debts', 'recurring_bills', 'entries', 'budgets', 'goals'];   // pais antes dos filhos
-const COLS = {
-  accounts: ['name', 'kind', 'is_emergency_reserve', 'opening_balance_cents', 'archived'],
-  categories: ['name', 'kind', 'color', 'icon', 'is_system'],
-  cards: ['name', 'closing_day', 'due_day', 'default_account_id'],
-  debts: ['name', 'original_cents', 'outstanding_cents', 'monthly_payment_cents', 'due_day', 'active'],
-  recurring_bills: ['name', 'amount_cents', 'due_day', 'account_id', 'category_id', 'active'],
-  entries: ['kind', 'amount_cents', 'occurred_on', 'account_id', 'to_account_id', 'category_id', 'card_id', 'recurring_bill_id', 'debt_id', 'note', 'source', 'external_id'],
-  budgets: ['category_id', 'limit_cents', 'warn_pct', 'alert_pct'],
-  goals: ['name', 'target_cents', 'saved_cents', 'due_on', 'account_id', 'completed_at'],
-};
-const TS = ['created_at', 'updated_at', 'deleted_at', 'completed_at'];
+const ORDER = db.TABLES;                          // pais antes dos filhos: grupos, contas, comprovantes
+const BUCKET = 'prosperity-receipts', PURGE_MS = 24 * 3600e3;
+const COLS = db.COLS;
+const TS = ['created_at', 'updated_at', 'deleted_at'];
 const PAGE = 1000, BATCH = 100, OVERLAP = 300, POLL_MS = 60000;
 
 // ───── estado e eventos ─────
@@ -50,10 +42,9 @@ export async function retryRejected() { await setRej({}); await refreshCounts();
 // ───── conversões ─────
 const iso = v => { if (v == null) return v; const d = new Date(v); return isNaN(d) ? v : d.toISOString(); };
 function fromServer(row) { const r = { ...row }; for (const k of TS) if (k in r) r[k] = iso(r[k]); if (r.seq != null) r.seq = Number(r.seq); return r; }
-function toServer(table, row, insert) {
-  const o = { id: row.id, deleted_at: row.deleted_at ?? null };
+function toServer(table, row) {
+  const o = { id: row.id, family_id: ctx.family_id, created_by: ctx.user_id };
   for (const k of COLS[table]) if (row[k] !== undefined) o[k] = row[k];
-  if (insert) { o.family_id = ctx.family_id; o.created_by = ctx.user_id; }
   return o;
 }
 const isNet = e => !e || (!e.code && /failed to fetch|network|load failed|timeout|aborted/i.test(e.message || '')) || e.name === 'TypeError';
@@ -76,10 +67,13 @@ async function pushAll() {
       if (!row) { await db.outboxAck([it]); continue; }
       ((row.seq || 0) > 0 ? upd : ins).push({ it, row });
     }
+    if (table === 'bill_receipts') {                                          // o arquivo sobe ANTES dos metadados
+      for (let i = ins.length - 1; i >= 0; i--) if (!(await uploadFile(c, ins[i], rej))) ins.splice(i, 1);
+    }
     // inserções em lote; se o lote falhar, linha a linha (uma linha ruim não trava as outras)
     for (let i = 0; i < ins.length; i += BATCH) {
       const chunk = ins.slice(i, i + BATCH);
-      const { data, error } = await c.from(table).insert(chunk.map(x => toServer(table, x.row, true))).select();
+      const { data, error } = await c.from(table).insert(chunk.map(x => toServer(table, x.row))).select();
       if (!error) { await db.ackPush(table, chunk.map(x => ({ row: fromServer(data.find(d => d.id === x.row.id) || x.row), ts: x.it.ts }))); continue; }
       if (isNet(error) || isAuth(error)) throw error;
       for (const x of chunk) blocked = (await pushOne(c, table, x, true, rej)) || blocked;
@@ -90,16 +84,57 @@ async function pushAll() {
   return blocked;
 }
 
+// ───── arquivos dos comprovantes (bucket privado, pasta da família) ─────
+const pathOf = id => `${ctx.family_id}/${id}`;
+async function uploadFile(c, { it, row }, rej) {
+  if (row.deleted_at) return true;
+  const blob = await db.fileGet(row.id);
+  if (!blob) { rej[rejKey('bill_receipts', row.id)] = { ts: it.ts, msg: 'O arquivo do comprovante não está neste aparelho.' }; return false; }
+  const { error } = await c.storage.from(BUCKET).upload(pathOf(row.id), blob, { contentType: row.mime, upsert: false });
+  if (!error || String(error.statusCode) === '409' || /already exists|duplicate/i.test(error.message || '')) return true;      // já enviado antes
+  if (isAuth(error) || /fetch|network/i.test(error.message || '')) throw Object.assign(new Error(error.message), { name: isAuth(error) ? 'Auth' : 'TypeError', status: isAuth(error) ? 401 : 0 });
+  rej[rejKey('bill_receipts', row.id)] = { ts: it.ts, msg: 'O servidor recusou o arquivo do comprovante.' };
+  return false;
+}
+/** Arquivo do comprovante: do aparelho ou, se veio de outro celular, baixado e guardado. null = indisponível agora. */
+export async function receiptFile(row) {
+  const loc = await db.fileGet(row.id); if (loc) return loc;
+  if (!ctx || !navigator.onLine) return null;
+  try {
+    const { data, error } = await (await getClient()).storage.from(BUCKET).download(pathOf(row.id));
+    if (error || !data) return null;
+    const blob = new Blob([data], { type: row.mime }); await db.fileSet(row.id, blob); return blob;
+  } catch { return null; }
+}
+/** Comprovante excluído há mais de 24 h: apaga o arquivo de verdade, do servidor e do aparelho. */
+async function purgeFiles() {
+  const done = new Set((await db.kvGet('files.purged')) || []);
+  const old = (await db.list('bill_receipts', { includeDeleted: true })).filter(r => r.deleted_at && r.seq > 0 && !done.has(r.id) && Date.now() - Date.parse(r.deleted_at) > PURGE_MS).slice(0, 100);
+  if (!old.length) return;
+  const { error } = await (await getClient()).storage.from(BUCKET).remove(old.map(r => pathOf(r.id)));
+  if (error) return;
+  for (const r of old) { await db.fileDel(r.id); done.add(r.id); }
+  await db.kvSet('files.purged', [...done]);
+}
+
 /** Uma linha. Retorna true se ficou pendente por dependência (FK) — será tentada de novo no próximo ciclo. */
 async function pushOne(c, table, { it, row }, asInsert, rej) {
   let res;
-  if (asInsert) {
-    res = await c.from(table).insert(toServer(table, row, true)).select();
-    // já existe (reenvio após resposta perdida, ou outro aparelho): vira atualização
-    if (res.error?.code === '23505' && /pkey/.test(res.error.message || '')) res = await upd(c, table, row);
-  } else {
-    res = await upd(c, table, row);
-    if (!res.error && !(res.data || []).length) res = await c.from(table).insert(toServer(table, row, true)).select();   // não existe no servidor
+  if (!asInsert) res = await upd(c, table, row, it.fields);
+  if (asInsert || (!res.error && !(res.data || []).length)) {
+    res = await c.from(table).insert(toServer(table, row)).select();
+    if (res.error?.code === '23505' && /pkey/.test(res.error.message || '')) {
+      // já existe (resposta perdida, ou outro aparelho gerou o mesmo mês): traz a versão do servidor, faz o merge e envia só o que sobrar
+      const cur = await c.from(table).select('*').eq('id', row.id);
+      if (cur.error) throw cur.error;
+      if (cur.data?.length) {
+        await db.applyRemote(table, cur.data.map(fromServer));
+        const p = (await db.outboxList()).find(i => i.table === table && i.id === row.id);
+        if (!p) return false;
+        it = p; row = await db.get(table, row.id);
+        res = await upd(c, table, row, it.fields);
+      }
+    }
   }
   const { data, error } = res;
   if (!error && data?.length) { await db.ackPush(table, [{ row: fromServer(data[0]), ts: it.ts }]); return false; }
@@ -109,7 +144,7 @@ async function pushOne(c, table, { it, row }, asInsert, rej) {
   rej[rejKey(table, row.id)] = { ts: it.ts, msg: friendlyRow(error) };
   return false;
 }
-const upd = (c, table, row) => { const o = toServer(table, row, false); delete o.id; return c.from(table).update(o).eq('id', row.id).select(); };
+const upd = (c, table, row, fields) => c.from(table).update(Object.fromEntries(fields.map(k => [k, row[k] ?? null]))).eq('id', row.id).select();
 function friendlyRow(e) {
   if (e.code === '23505') return 'Registro duplicado (já existe um igual neste grupo).';
   if (e.code === '23514' || e.code === '22P02' || e.code === '22007') return 'Valor inválido para o servidor.';
@@ -134,6 +169,8 @@ async function pullAll(full) {
     cur[table] = top;
     await db.kvSet('sync.cursor', cur);
   }
+  const { data: mem } = await c.from('members').select('user_id, display_name').eq('family_id', ctx.family_id);      // nomes para "pago por"
+  if (mem?.length) await db.kvSet('members', mem);
   return got;
 }
 
@@ -149,12 +186,13 @@ export async function syncNow({ full = false } = {}) {
       await pullAll(full);                             // primeiro lê: vence a edição mais recente (comparação de updated_at)
       let blocked = await pushAll();
       if (blocked) blocked = await pushAll();          // pais chegaram no envio; tenta os filhos pendentes
+      await purgeFiles().catch(() => {});
       await refreshCounts();
       set({ status: 'ok', last: new Date().toISOString(), msg: '' });
       okRun = true;
     } catch (e) {
       await refreshCounts().catch(() => {});
-      if (isAuth(e)) set({ status: 'error', msg: 'Sessão expirada. Entre novamente em Mais → Conta e família.' });
+      if (isAuth(e)) set({ status: 'error', msg: 'Sessão expirada. Entre novamente em Ajustes → Conta e família.' });
       else if (isNet(e) || !navigator.onLine) set({ status: 'offline' });
       else set({ status: 'error', msg: 'Não foi possível sincronizar agora. Tentaremos de novo.' });
     }
@@ -209,7 +247,7 @@ export async function start({ force = false } = {}) {
     } else if (c.user_id !== uid) {
       if (navigator.onLine) {
         const m = await auth.membership();
-        if (!m || m.family_id !== c.family_id) { set({ status: 'conflict', msg: 'Este aparelho guarda os dados de outra família. Apague os dados locais em Mais → Segurança antes de entrar com esta conta.' }); started = false; return getStatus(); }
+        if (!m || m.family_id !== c.family_id) { set({ status: 'conflict', msg: 'Este aparelho guarda os dados de outra família. Apague os dados locais em Ajustes → Segurança antes de entrar com esta conta.' }); started = false; return getStatus(); }
       }
       c = { ...c, user_id: uid }; await db.setContext(c);
     }
@@ -229,8 +267,8 @@ export async function start({ force = false } = {}) {
 /** Decisão do usuário quando já existem dados locais ao entrar numa família. */
 export async function resolveLink(choice) {
   if (st.status !== 'choose' || !ctx) return;
-  if (choice === 'discard') { await db.clearData(); await db.kvSet('sync.cursor', {}); await db.kvSet('sync.rejected', {}); }
-  await db.linkToFamily(ctx.family_id, ctx.user_id);
+  if (choice === 'discard') { await db.kvSet('sync.cursor', {}); await db.kvSet('sync.rejected', {}); }
+  await db.linkToFamily(ctx.family_id, ctx.user_id, { discard: choice === 'discard' });
   set({ status: 'syncing', localCount: 0, msg: '' });
   started = false; ctx = null;
   await start({ force: true });

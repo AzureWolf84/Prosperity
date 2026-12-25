@@ -122,5 +122,5 @@ export async function init({ onForgot } = {}) {
   }
   if (rec) { await lockNow(); tryBio(); } else root.classList.remove('locked', 'soft');
 }
-/** "Esqueci o PIN": sem nuvem não há recuperação; apaga os dados locais e remove o bloqueio. */
-export async function forgotWipe() { await db.wipeAll(); rec = null; setFlag(false); unlock(); }
+/** Apaga os dados locais, remove o bloqueio e ENCERRA a sessão: sem isso, o app reabriria já baixando os dados da família, sem PIN. */
+export async function forgotWipe() { try { localStorage.removeItem('prosperity.auth'); } catch { /* sem localStorage */ } await db.wipeAll(); rec = null; setFlag(false); unlock(); }

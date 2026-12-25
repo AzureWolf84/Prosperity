@@ -1,7 +1,7 @@
 {
-  "name": "Prosperity — Finanças da Família",
+  "name": "Prosperity — Contas a Pagar",
   "short_name": "Prosperity",
-  "description": "Controle de gastos e saúde financeira da família, mesmo sem internet.",
+  "description": "Contas a pagar da família: vencidas, a vencer e pagas, mesmo sem internet.",
   "lang": "pt-BR",
   "start_url": "./index.html",
   "scope": "./",

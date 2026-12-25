@@ -1,173 +1,164 @@
-// Formulários em folha: lançamento, conta, categoria.
+// Folhas: nova conta, edição, detalhe, pagamento e exclusão.
 import * as db from './db.js';
+import { esc, fmtMoney, parseMoney, todayISO } from './util.js';
+import { openSheet, closeSheet, toast, buzz, ERR, showErr } from './ui.js';
 import * as settings from './settings.js';
-import { esc, parseMoney, fmtMoney, todayISO } from './util.js';
-import { validDate, budgetStatus } from './calc.js';
-import { openSheet, toast, buzz } from './ui.js';
+import * as B from './bills.js';
+import * as R from './receipts.js';
 
-const KIND_LABEL = { expense: 'Despesa', income: 'Receita', transfer: 'Transferência' };
-export const COLORS = ['#1B7C8E', '#4FB3E8', '#2E9E6B', '#E0A100', '#D9534F', '#8E5BD9', '#E3B04B', '#6B7F86'];
-export const opts = (rows, sel, empty) => (empty ? `<option value="">${esc(empty)}</option>` : '') + rows.map(r => `<option value="${esc(r.id)}"${r.id === sel ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
-export const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
-export const ERR = '<p class="err" role="alert" aria-live="assertive"></p>';
+export const fmtD = iso => iso.split('-').reverse().join('/');
+const money = c => esc(fmtMoney(c, { hide: settings.get().hide }));
+const raw = c => (c / 100).toFixed(2).replace('.', ',');
+const members = async () => (await db.kvGet('members')) || [];
+const MAX = 99_999_999_999;
 
-export function showErr(el, msg, focusSel) { const p = el.querySelector('.err'); p.textContent = msg; el.querySelector(focusSel)?.focus(); return false; }
+/** Grupo selecionado neste aparelho (cai no primeiro se o escolhido não existe mais). */
+export const currentGroup = gs => gs.find(g => g.id === settings.get().group) || gs[0];
 
-/** Sufixo de aviso quando a despesa leva a categoria ao limite (aviso/estouro). */
-async function budgetNote(row) {
-  if (row.kind !== 'expense' || !row.category_id) return '';
-  try {
-    const [bs, entries, cats] = await Promise.all([db.list('budgets'), db.list('entries'), db.list('categories')]);
-    const b = bs.find(x => x.category_id === row.category_id); if (!b) return '';
-    const st = budgetStatus(b, entries, row.occurred_on.slice(0, 7)); if (st.level === 'ok') return '';
-    const name = cats.find(c => c.id === row.category_id)?.name || 'Categoria';
-    return ` · ${st.level === 'over' ? 'Limite estourado' : 'Perto do limite'} em ${name} (${Math.floor(st.pct + 1e-9)}%)`;
-  } catch { return ''; }
+// ───── grupo ─────
+export async function groupSheet(g = null) {
+  const gs = await db.groups(), used = new Set(gs.map(x => x.color)); let color = g?.color || B.GROUP_COLORS.find(c => !used.has(c)) || B.GROUP_COLORS[0];
+  const s = openSheet(`<h2>${g ? 'Editar grupo' : 'Novo grupo de contas'}</h2>${g ? '' : '<p class="muted">Contas, totais e fluxo separados. Todos da família veem todos os grupos.</p>'}
+    <label class="field">Nome<input id="g-name" maxlength="30" autocomplete="off" value="${esc(g?.name || '')}" placeholder="Ex.: Mãe"></label>
+    <div class="field">Cor<div class="swatches" role="radiogroup" id="g-col">${B.GROUP_COLORS.map((c, i) => `<button type="button" role="radio" aria-label="Cor ${i + 1}" data-v="${c}" aria-checked="${c === color}" style="background:${c}"></button>`).join('')}</div></div>
+    ${ERR}<div class="actions"><button class="btn" id="g-save" type="button">Salvar</button>${g && gs.length > 1 ? '<button class="btn danger" id="g-del" type="button">Excluir</button>' : '<button class="btn ghost" data-close type="button">Cancelar</button>'}</div>`);
+  const el = s.el, $ = q => el.querySelector(q);
+  $('#g-col').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; color = t.dataset.v; $('#g-col').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === t))); });
+  $('#g-save').addEventListener('click', async () => {
+    const name = $('#g-name').value.trim(); if (!name) return showErr(el, 'Informe o nome do grupo.', '#g-name');
+    if (gs.some(x => x.id !== g?.id && x.name.toLowerCase() === name.toLowerCase())) return showErr(el, 'Já existe um grupo com esse nome.', '#g-name');
+    const row = await db.put('bill_groups', { ...(g ? { id: g.id } : {}), name, color }); s.close(); buzz(20);
+    if (!g) settings.set({ group: row.id });
+    toast(g ? 'Grupo atualizado' : 'Grupo criado'); window.prosperity.navigate({ static: true });
+  });
+  $('#g-del')?.addEventListener('click', async () => {
+    const n = (await db.list('bills')).filter(b => b.group_id === g.id).length;
+    if (n) return showErr(el, `Este grupo tem ${n} conta(s), incluindo as pagas. Mova ou exclua antes.`);
+    s.close(); await change([{ id: g.id, deleted_at: new Date().toISOString() }], 'Grupo excluído', 'bill_groups');
+  });
 }
 
-// ───────── Lançamento ─────────
-export async function entrySheet(entry = null) {
-  const [accountsAll, cats] = await Promise.all([db.list('accounts'), db.list('categories')]);
-  const accounts = accountsAll.filter(a => !a.archived || a.id === entry?.account_id || a.id === entry?.to_account_id).sort(byName);
-  if (!accounts.length) {
-    const s = openSheet(`<h2>Crie uma conta primeiro</h2><p class="muted">Todo lançamento pertence a uma conta (carteira, conta corrente, poupança…).</p>
-      <p style="margin-top:16px"><a class="btn" href="#/contas" data-close>Criar conta</a></p>`);
-    return s;
-  }
-  let kind = entry?.kind || 'expense';
-  const last = settings.get().lastAccount;
-  const accSel = entry?.account_id || (accounts.some(a => a.id === last) ? last : accounts[0].id);
-  const s = openSheet(`
-    <h2>${entry ? 'Editar lançamento' : 'Novo lançamento'}</h2>
-    <div class="seg full" role="group" aria-label="Tipo" id="f-kind">
-      ${Object.entries(KIND_LABEL).map(([k, t]) => `<button type="button" data-k="${k}" aria-pressed="${k === kind}">${t}</button>`).join('')}
-    </div>
-    <label class="field">Valor (R$)<input id="f-amount" class="amt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${entry ? esc((entry.amount_cents / 100).toFixed(2).replace('.', ',')) : ''}"></label>
-    <label class="field">Data<input id="f-date" type="date" value="${esc(entry?.occurred_on || todayISO())}" max="2099-12-31"></label>
-    <label class="field"><span id="l-acc">Conta</span><select id="f-acc">${opts(accounts, accSel)}</select></label>
-    <label class="field" id="w-to"><span>Para a conta</span><select id="f-to">${opts(accounts.filter(a => a.id !== accSel), entry?.to_account_id)}</select></label>
-    <label class="field" id="w-cat">Categoria<select id="f-cat"></select></label>
-    <label class="field" id="w-new" hidden>Nome da nova categoria<input id="f-newcat" maxlength="60" autocomplete="off"></label>
-    <label class="field">Observação (opcional)<input id="f-note" maxlength="300" autocomplete="off" value="${esc(entry?.note || '')}"></label>
-    ${ERR}
-    <div class="actions">
-      <button class="btn" id="f-save" type="button">Salvar</button>
-      ${entry ? '<button class="btn danger" id="f-del" type="button">Excluir</button>' : ''}
-    </div>`);
+/** Desfazer = regravar os valores anteriores só dos campos alterados. */
+const snapshot = (rows, patches) => { const m = new Map(rows.map(r => [r.id, r])); return patches.map(p => ({ id: p.id, ...Object.fromEntries(Object.keys(p).filter(k => k !== 'id').map(k => [k, m.get(p.id)?.[k] ?? null])) })); };
+async function change(patches, msg, table = 'bills') {
+  const back = snapshot(await db.list(table, { includeDeleted: true }), patches);
+  await db.putMany(table, patches); buzz(20);
+  toast(msg, { label: 'Desfazer', run: () => db.putMany(table, back) });
+}
+
+// ───── nova / editar ─────
+export async function billSheet(b = null) {
+  const gs = await db.groups(), gid = b?.group_id || currentGroup(gs).id;
+  const today = todayISO(), single = !b?.series_id, rep = b?.series_kind || 'once';
+  const s = openSheet(`<h2>${b ? 'Editar conta' : 'Nova conta'}</h2>
+    ${gs.length > 1 ? `<div class="field">Grupo<div class="chips" role="group" id="b-grp">${gs.map(g => `<button type="button" class="chip" data-v="${esc(g.id)}" aria-pressed="${g.id === gid}" style="--g:${g.color}"><i></i>${esc(g.name)}</button>`).join('')}</div></div>` : ''}
+    <label class="field">Nome<input id="b-name" maxlength="80" autocomplete="off" value="${esc(b?.name || '')}" placeholder="Ex.: Luz, aluguel, fatura do cartão"></label>
+    <div class="grid2">
+      <label class="field"><span id="b-al">Valor</span><input id="b-amt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${b ? raw(b.amount_cents) : ''}"></label>
+      <label class="field">Vencimento<input id="b-due" type="date" value="${b?.due_on || today}"></label></div>
+    ${single ? `<div class="field">Repetição<div class="seg full" role="group" id="b-rep">${[['once', 'Única'], ['monthly', 'Mensal'], ['installment', 'Parcelada']].map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === 'once'}">${t}</button>`).join('')}</div></div>
+    <div class="grid2" id="b-inst" hidden><label class="field">Parcela atual<input id="b-no" inputmode="numeric" maxlength="3" value="1"></label><label class="field">Total de parcelas<input id="b-tot" inputmode="numeric" maxlength="3" placeholder="12"></label></div>` : ''}
+    <div class="row inline" id="b-est-row"${rep === 'monthly' ? '' : ' hidden'}><div class="l"><b>O valor varia</b><small>Luz, água: o app pede o valor ao pagar</small></div><label class="switch"><input type="checkbox" id="b-est"${b?.amount_estimated ? ' checked' : ''} aria-label="O valor varia"><i></i></label></div>
+    <div class="grid2"><label class="field">Categoria<select id="b-cat"><option value="">Nenhuma</option>${B.CATEGORIES.map(([c]) => `<option${b?.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label class="field">Observação<input id="b-note" maxlength="300" autocomplete="off" value="${esc(b?.note || '')}"></label></div>
+    ${!single && !b.paid_on ? `<div class="field">Aplicar em<div class="seg full" role="group" id="b-scope"><button type="button" data-v="one" aria-pressed="true">Só esta</button><button type="button" data-v="all" aria-pressed="false">Esta e as próximas</button></div></div>` : ''}
+    ${ERR}<div class="actions"><button class="btn" id="b-save" type="button">Salvar</button><button class="btn ghost" data-close type="button">Cancelar</button></div>`);
   const el = s.el, $ = q => el.querySelector(q);
-
-  const fillCats = () => {
-    const list = cats.filter(c => c.kind === kind).sort(byName);
-    $('#f-cat').innerHTML = opts(list, entry?.category_id, 'Sem categoria') + '<option value="__new">+ Nova categoria…</option>';
-  };
-  const refresh = () => {
-    const tr = kind === 'transfer';
-    $('#w-to').hidden = !tr; $('#w-cat').hidden = tr; $('#w-new').hidden = tr || $('#f-cat').value !== '__new';
-    $('#l-acc').textContent = tr ? 'Da conta' : 'Conta';
-    el.querySelectorAll('#f-kind button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
-    if (!tr) fillCats();
-  };
-  const refillTo = () => {
-    const from = $('#f-acc').value, cur = $('#f-to').value;
-    const list = accounts.filter(a => a.id !== from);
-    $('#f-to').innerHTML = opts(list, list.some(a => a.id === cur) ? cur : list[0]?.id);
-  };
-  $('#f-kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { kind = b.dataset.k; refresh(); if (kind === 'transfer') refillTo(); } });
-  $('#f-acc').addEventListener('change', refillTo);
-  $('#f-cat').addEventListener('change', () => { $('#w-new').hidden = $('#f-cat').value !== '__new'; if (!$('#w-new').hidden) $('#f-newcat').focus(); });
-  refresh(); if (kind === 'transfer') refillTo();
-
-  $('#f-save').addEventListener('click', async () => {
-    const cents = parseMoney($('#f-amount').value);
-    if (cents == null || cents <= 0) return showErr(el, 'Informe um valor maior que zero (ex.: 25,90).', '#f-amount');
-    if (cents > 99_999_999_999) return showErr(el, 'Valor alto demais.', '#f-amount');
-    const date = $('#f-date').value;
-    if (!validDate(date)) return showErr(el, 'Informe uma data válida.', '#f-date');
-    const account_id = $('#f-acc').value;
-    const row = { kind, amount_cents: cents, occurred_on: date, account_id, note: $('#f-note').value.trim() || null };
-    if (entry) row.id = entry.id;
-    if (kind === 'transfer') {
-      row.to_account_id = $('#f-to').value || null; row.category_id = null;
-      if (!row.to_account_id || row.to_account_id === account_id) return showErr(el, 'Escolha uma conta de destino diferente da origem.', '#f-to');
-    } else {
-      row.to_account_id = null;
-      let cat = $('#f-cat').value;
-      if (cat === '__new') {
-        const name = $('#f-newcat').value.trim();
-        if (!name) return showErr(el, 'Digite o nome da nova categoria.', '#f-newcat');
-        const dup = cats.find(c => c.kind === kind && c.name.toLowerCase() === name.toLowerCase());
-        cat = dup ? dup.id : (await db.put('categories', { name, kind, color: COLORS[cats.length % COLORS.length] })).id;
-      }
-      row.category_id = cat || null;
+  let repeat = rep, scope = 'one', group_id = gid;
+  const seg = (id, fn) => $(id)?.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; $(id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === t))); fn(t.dataset.v); });
+  seg('#b-rep', v => { repeat = v; $('#b-inst').hidden = v !== 'installment'; $('#b-est-row').hidden = v !== 'monthly'; $('#b-al').textContent = v === 'installment' ? 'Valor da parcela' : 'Valor'; });
+  seg('#b-grp', v => { group_id = v; });
+  seg('#b-scope', v => { scope = v; });
+  $('#b-save').addEventListener('click', async () => {
+    const name = $('#b-name').value.trim(), cents = parseMoney($('#b-amt').value), due = $('#b-due').value;
+    if (!name) return showErr(el, 'Informe o nome da conta.', '#b-name');
+    if (cents == null || cents <= 0) return showErr(el, 'Informe um valor maior que zero (ex.: 125,90).', '#b-amt');
+    if (cents > MAX) return showErr(el, 'Valor alto demais.', '#b-amt');
+    if (!B.validDate(due)) return showErr(el, 'Informe o vencimento.', '#b-due');
+    if (due !== b?.due_on && Math.abs(B.diffDays(due, today)) > 3660) return showErr(el, 'Confira o ano do vencimento.', '#b-due');
+    let no = 1, total = 1;
+    if (single && repeat === 'installment') {
+      no = Number($('#b-no').value); total = Number($('#b-tot').value);
+      if (!Number.isInteger(total) || total < 2 || total > 480) return showErr(el, 'O total de parcelas vai de 2 a 480.', '#b-tot');
+      if (!Number.isInteger(no) || no < 1 || no > total) return showErr(el, 'A parcela atual vai de 1 até o total.', '#b-no');
     }
-    $('#f-save').disabled = true;
+    const base = { group_id, name, amount_cents: cents, amount_estimated: repeat === 'monthly' && $('#b-est').checked, due_on: due, category: $('#b-cat').value || null, note: $('#b-note').value.trim() || null };
+    $('#b-save').disabled = true;
     try {
-      await db.put('entries', row); settings.set({ lastAccount: account_id }); buzz(20); s.close();
-      toast((entry ? 'Lançamento atualizado' : 'Lançamento salvo') + await budgetNote(row));
-    }
-    catch (err) { console.error(err); $('#f-save').disabled = false; showErr(el, 'Não foi possível salvar. Tente de novo.'); }
+      if (single) {
+        const rows = B.buildBills({ ...(b ? { id: b.id } : {}), ...base }, { repeat, no, total }, today);
+        await db.putMany('bills', rows); buzz(20); s.close();
+        toast(b ? 'Conta atualizada' : rows.length === 1 ? 'Conta salva' : repeat === 'monthly' ? 'Conta mensal salva' : `${rows.length} parcelas salvas`);
+      } else {
+        const patches = scope === 'all' ? B.seriesPatches(await db.list('bills'), b, base) : [{ id: b.id, ...base }];
+        s.close(); await change(patches, scope === 'all' ? `${patches.length} conta(s) atualizada(s)` : 'Conta atualizada');
+      }
+    } catch (e) { console.error(e); $('#b-save') && ($('#b-save').disabled = false); toast('Não foi possível salvar.'); }
   });
-  $('#f-del')?.addEventListener('click', async () => {
-    await db.remove('entries', entry.id); s.close(); buzz(15);
-    toast('Lançamento excluído', { label: 'Desfazer', run: () => db.put('entries', { id: entry.id, deleted_at: null }) });
-  });
-  $('#f-amount').addEventListener('keydown', e => { if (e.key === 'Enter') $('#f-save').click(); });
-  return s;
 }
 
-// ───────── Conta ─────────
-export const ACCOUNT_KINDS = { checking: 'Conta corrente', cash: 'Dinheiro/carteira', savings: 'Poupança', investment: 'Investimento', other: 'Outra' };
-export async function accountSheet(acc = null) {
-  const entries = acc ? (await db.list('entries')).filter(e => e.account_id === acc.id || e.to_account_id === acc.id) : [];
-  const s = openSheet(`
-    <h2>${acc ? 'Editar conta' : 'Nova conta'}</h2>
-    <label class="field">Nome<input id="a-name" maxlength="60" autocomplete="off" value="${esc(acc?.name || '')}"></label>
-    <label class="field">Tipo<select id="a-kind">${Object.entries(ACCOUNT_KINDS).map(([k, t]) => `<option value="${k}"${(acc?.kind || 'checking') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label class="field">Saldo inicial (R$)<input id="a-open" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${acc ? esc((acc.opening_balance_cents / 100).toFixed(2).replace('.', ',')) : ''}"></label>
-    <div class="row inline"><div class="l"><b>Reserva de emergência</b><small>Entra no cálculo de meses de reserva</small></div><label class="switch"><input type="checkbox" id="a-res" ${acc?.is_emergency_reserve ? 'checked' : ''} aria-label="Reserva de emergência"><i></i></label></div>
-    ${acc ? `<div class="row inline"><div class="l"><b>Arquivar</b><small>Esconde das listas; o histórico permanece</small></div><label class="switch"><input type="checkbox" id="a-arch" ${acc.archived ? 'checked' : ''} aria-label="Arquivar"><i></i></label></div>` : ''}
-    ${ERR}
-    <div class="actions"><button class="btn" id="a-save" type="button">Salvar</button>${acc ? '<button class="btn danger" id="a-del" type="button">Excluir</button>' : ''}</div>`);
-  const el = s.el, $ = q => el.querySelector(q);
-  $('#a-save').addEventListener('click', async () => {
-    const name = $('#a-name').value.trim();
-    if (!name) return showErr(el, 'Dê um nome à conta.', '#a-name');
-    const raw = $('#a-open').value.trim(); const open = raw === '' ? 0 : parseMoney(raw);
-    if (open == null) return showErr(el, 'Saldo inicial inválido (ex.: 1.500,00 ou -200,00).', '#a-open');
-    const all = await db.list('accounts');
-    if (all.some(a => a.id !== acc?.id && a.name.toLowerCase() === name.toLowerCase())) return showErr(el, 'Já existe uma conta com esse nome.', '#a-name');
-    await db.put('accounts', { ...(acc ? { id: acc.id } : {}), name, kind: $('#a-kind').value, opening_balance_cents: open, is_emergency_reserve: $('#a-res').checked, archived: acc ? $('#a-arch').checked : false });
-    buzz(20); s.close(); toast('Conta salva');
-  });
-  $('#a-del')?.addEventListener('click', async () => {
-    if (entries.some(e => !e.deleted_at)) return showErr(el, `Há ${entries.filter(e => !e.deleted_at).length} lançamento(s) nesta conta. Arquive em vez de excluir.`);
-    await db.remove('accounts', acc.id); s.close(); toast('Conta excluída', { label: 'Desfazer', run: () => db.put('accounts', { id: acc.id, deleted_at: null }) });
-  });
-  return s;
+// ───── detalhe ─────
+export async function detailSheet(id) {
+  const b = await db.get('bills', id); if (!b || b.deleted_at) return;
+  const today = todayISO(), grp = (await db.groups()), who = (await members()).find(m => m.user_id === b.paid_by)?.display_name;
+  const line = (l, v) => v ? `<div class="row"><div class="l"><small>${l}</small></div><b>${v}</b></div>` : '';
+  const rc = await R.receiptsOf(id);
+  const s = openSheet(`<h2>${esc(b.name)}</h2>
+    <p class="big">${money(B.valueOf(b))}</p><p class="muted">${b.paid_on ? `Paga em ${fmtD(b.paid_on)}${who ? ` por ${esc(who)}` : ''}` : esc(B.dueText(b, today))}</p>
+    <div class="list flush">${grp.length > 1 ? line('Grupo', esc(grp.find(g => g.id === b.group_id)?.name || '')) : ''}${line('Vencimento', fmtD(b.due_on))}
+      ${b.paid_on && b.paid_cents !== b.amount_cents ? line('Valor previsto', money(b.amount_cents)) : ''}
+      ${line('Repetição', b.series_kind === 'monthly' ? `Mensal, dia ${b.series_day}` : b.series_kind ? `Parcela ${b.installment_no} de ${b.installment_total}` : '')}
+      ${line('Categoria', esc(b.category || ''))}${line('Observação', esc(b.note || ''))}</div>
+    ${b.paid_on || rc.length ? `<div class="rc"><b>Comprovantes</b><div class="rc-l">${rc.map((r, i) => `<button type="button" class="btn ghost sm" data-rc="${esc(r.id)}">${r.mime === 'application/pdf' ? 'PDF' : 'Imagem'} ${i + 1}</button>`).join('')}
+      ${b.paid_on && rc.length < R.MAX_PER_BILL ? '<button type="button" class="btn sm" id="d-rc">Anexar</button>' : ''}</div><input type="file" id="d-file" accept="${R.ACCEPT}" multiple hidden></div>` : ''}
+    <div class="actions">${b.paid_on ? '<button class="btn ghost" id="d-un" type="button">Desfazer pagamento</button>' : '<button class="btn" id="d-pay" type="button">Pagar</button>'}</div>
+    <div class="actions"><button class="btn ghost" id="d-ed" type="button">Editar</button><button class="btn danger" id="d-del" type="button">Excluir</button></div>`);
+  const $ = q => s.el.querySelector(q);
+  $('#d-rc')?.addEventListener('click', () => $('#d-file').click());
+  $('#d-file')?.addEventListener('change', async e => { const f = [...e.target.files]; if (!f.length) return; $('#d-rc').disabled = true; await R.attach(id, f); if (s.el.isConnected) { const m = document.querySelector('#toast').innerHTML; await detailSheet(id); document.querySelector('#toast').innerHTML = m; } });
+  s.el.querySelectorAll('[data-rc]').forEach(x => x.addEventListener('click', () => R.viewReceipt(x.dataset.rc, () => detailSheet(id))));
+  $('#d-pay')?.addEventListener('click', () => paySheet(b));
+  $('#d-un')?.addEventListener('click', async () => { s.close(); await change([{ id: b.id, paid_on: null, paid_cents: null, paid_by: null }], 'Pagamento desfeito'); });
+  $('#d-ed').addEventListener('click', () => billSheet(b));
+  $('#d-del').addEventListener('click', () => deleteBill(b));
 }
 
-// ───────── Categoria ─────────
-export async function categorySheet(cat = null, kindDefault = 'expense') {
-  const kind = cat?.kind || kindDefault; let color = cat?.color || COLORS[0];
-  const s = openSheet(`
-    <h2>${cat ? 'Editar categoria' : 'Nova categoria'} <span class="badge">${kind === 'expense' ? 'despesa' : 'receita'}</span></h2>
-    <label class="field">Nome<input id="c-name" maxlength="60" autocomplete="off" value="${esc(cat?.name || '')}"></label>
-    <div class="field"><span>Cor</span><div class="swatches" role="radiogroup" aria-label="Cor">${COLORS.map(c => `<button type="button" role="radio" aria-checked="${c === color}" aria-label="${c}" data-c="${c}" style="background:${c}"></button>`).join('')}</div></div>
-    ${ERR}
-    <div class="actions"><button class="btn" id="c-save" type="button">Salvar</button>${cat ? '<button class="btn danger" id="c-del" type="button">Excluir</button>' : ''}</div>`);
+// ───── pagamento ─────
+/** Um toque: paga hoje, pelo valor da conta. Valor variável abre a confirmação. */
+export async function quickPay(id) {
+  const b = await db.get('bills', id); if (!b || b.deleted_at || b.paid_on) return;
+  if (b.amount_estimated) return paySheet(b);
+  const { user_id } = await db.getContext();
+  await change([{ id, paid_on: todayISO(), paid_cents: b.amount_cents, paid_by: user_id }], `${b.name}: paga`);
+}
+export async function paySheet(b) {
+  const [ctx, mem] = [await db.getContext(), await members()], today = todayISO();
+  const s = openSheet(`<h2>Pagar ${esc(b.name)}</h2><p class="muted">${esc(B.dueText(b, today))} · ${fmtD(b.due_on)}</p>
+    <div class="grid2"><label class="field">Valor pago<input id="p-amt" inputmode="decimal" autocomplete="off" value="${raw(b.amount_cents)}"></label>
+      <label class="field">Data do pagamento<input id="p-on" type="date" max="${today}" value="${today}"></label></div>
+    ${mem.length > 1 ? `<label class="field">Quem pagou<select id="p-by">${mem.map(m => `<option value="${esc(m.user_id)}"${m.user_id === ctx.user_id ? ' selected' : ''}>${esc(m.display_name)}</option>`).join('')}</select></label>` : ''}
+    <label class="field">Comprovante (opcional, imagem ou PDF)<input id="p-file" type="file" accept="${R.ACCEPT}" multiple></label>
+    ${ERR}<div class="actions"><button class="btn" id="p-ok" type="button">Confirmar pagamento</button><button class="btn ghost" data-close type="button">Cancelar</button></div>`);
   const el = s.el, $ = q => el.querySelector(q);
-  el.querySelector('.swatches').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; color = b.dataset.c; el.querySelectorAll('.swatches button').forEach(x => x.setAttribute('aria-checked', String(x === b))); });
-  $('#c-save').addEventListener('click', async () => {
-    const name = $('#c-name').value.trim();
-    if (!name) return showErr(el, 'Dê um nome à categoria.', '#c-name');
-    const all = await db.list('categories');
-    if (all.some(c => c.id !== cat?.id && c.kind === kind && c.name.toLowerCase() === name.toLowerCase())) return showErr(el, 'Já existe uma categoria com esse nome.', '#c-name');
-    await db.put('categories', { ...(cat ? { id: cat.id } : {}), name, kind, color });
-    buzz(20); s.close(); toast('Categoria salva');
+  if (b.amount_estimated) { $('#p-amt').focus(); $('#p-amt').select(); }
+  $('#p-ok').addEventListener('click', async () => {
+    const cents = parseMoney($('#p-amt').value), on = $('#p-on').value;
+    if (cents == null || cents <= 0 || cents > MAX) return showErr(el, 'Informe o valor pago (ex.: 125,90).', '#p-amt');
+    if (!B.validDate(on) || on > todayISO()) return showErr(el, 'A data do pagamento não pode ser futura.', '#p-on');
+    const by = $('#p-by')?.value || ctx.user_id, files = [...$('#p-file').files]; s.close();
+    await change([{ id: b.id, paid_on: on, paid_cents: cents, paid_by: by }], `${b.name}: paga`);
+    if (files.length) await R.attach(b.id, files);
   });
-  $('#c-del')?.addEventListener('click', async () => {
-    await db.remove('categories', cat.id); s.close();
-    toast('Categoria excluída (lançamentos antigos ficam "Sem categoria")', { label: 'Desfazer', run: () => db.put('categories', { id: cat.id, deleted_at: null }) });
-  });
-  return s;
+}
+
+// ───── exclusão ─────
+async function deleteBill(b) {
+  const now = new Date().toISOString(), next = b.series_id && !b.paid_on ? B.following(await db.list('bills'), b) : [];
+  const one = () => change([{ id: b.id, deleted_at: now }], 'Conta excluída');
+  if (!b.series_id || b.paid_on) { closeSheet(); return one(); }
+  const s = openSheet(`<h2>Excluir ${esc(b.name)}</h2><p class="muted">Esta conta se repete. As já pagas não são afetadas.</p>
+    <div class="actions"><button class="btn danger" id="x-one" type="button">Só esta</button><button class="btn danger" id="x-all" type="button">Esta e as próximas</button></div>
+    <div class="actions"><button class="btn ghost" data-close type="button">Cancelar</button></div>`);
+  s.el.querySelector('#x-one').addEventListener('click', () => { s.close(); one(); });
+  s.el.querySelector('#x-all').addEventListener('click', () => { s.close(); change(next.map(r => ({ id: r.id, deleted_at: now, series_ended: true })), `${next.length} conta(s) excluída(s)`); });
 }

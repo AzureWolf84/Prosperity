@@ -2,7 +2,7 @@
 import { blobGet, blobSet, blobDel } from './db.js';
 
 const KEY = 'prosperity.settings.v1';
-const DEFAULTS = { theme: 'auto', lite: 'auto', hide: false, vibrate: true, lastAccount: '' };
+const DEFAULTS = { theme: 'auto', lite: 'auto', hide: false, vibrate: true, group: '' };
 let state = { ...DEFAULTS };
 const subs = new Set();
 

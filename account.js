@@ -140,8 +140,8 @@ const when = iso => iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-d
 function syncHtml(s) {
   if (s.status === 'choose') return `
     <h2 style="margin-top:0">Dados deste aparelho</h2>
-    <p>Este aparelho já tem <b>${s.localCount}</b> registro(s) salvos${s.msg ? ` e você entrou em “${esc(s.msg)}”` : ''}. O que fazer com eles?</p>
-    <p class="muted">Ao enviar, os dados saem do modo local: ficam gravados no servidor (Supabase) e visíveis a todos os membros da família.</p>
+    <p>Este aparelho já tem <b>${s.localCount}</b> conta(s) salva(s)${s.msg ? ` e você entrou em “${esc(s.msg)}”` : ''}. O que fazer com eles?</p>
+    <p class="muted">Ao enviar, as contas e os comprovantes saem deste aparelho: ficam gravados no servidor (Supabase) e visíveis para todos os membros da família.</p>
     <div class="actions"><button class="btn" id="s-up" type="button">Enviar meus dados para a família</button></div>
     <div class="actions"><button class="btn ghost" id="s-down" type="button">Descartar os daqui e baixar os da família</button></div>`;
   if (s.status === 'conflict') return `<h2 style="margin-top:0">Sincronização</h2><p class="err" role="alert">${esc(s.msg)}</p>`;
@@ -153,7 +153,7 @@ function syncHtml(s) {
   return `
     <h2 style="margin-top:0">Sincronização</h2>
     <p class="${s.status === 'error' ? 'err' : ''}" role="status">${line}</p>
-    <p class="muted">${s.pending ? `${s.pending} alteração(ões) aguardando envio. ` : ''}${s.rejected ? `${s.rejected} recusada(s) pelo servidor. ` : ''}Tempo real: ${s.realtime ? 'ativo' : 'indisponível (atualiza a cada minuto)'}.</p>
+    <p class="muted">${s.pending ? `${s.pending} alteração(ões) aguardando envio. ` : ''}${s.rejected ? `${s.rejected} recusada(s) pelo servidor. ` : ''}${s.realtime ? 'Atualização imediata ativa.' : 'Atualiza a cada minuto.'}</p>
     <div class="actions">
       <button class="btn" id="s-now" type="button"${s.status === 'syncing' ? ' disabled' : ''}>Sincronizar agora</button>
       ${s.rejected ? '<button class="btn ghost" id="s-retry" type="button">Reenviar recusadas</button>' : ''}

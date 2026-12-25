@@ -4,10 +4,11 @@ import * as db from './db.js';
 import * as settings from './settings.js';
 import { routes } from './views.js';
 import * as util from './util.js';
-import { toast, openSheet, buzz, $ } from './ui.js';
-import { entrySheet } from './forms.js';
+import { toast, openSheet, closeSheet, buzz, $ } from './ui.js';
+import { billSheet } from './forms.js';
+import { topUp } from './bills.js';
 import * as lock from './lock.js';
-import { forgotSheet } from './forms4.js';
+import { forgotSheet } from './pin.js';
 
 const view = $('#view'), title = $('#title'), splash = $('#splash');
 const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,8 +27,8 @@ $('#btn-hide').addEventListener('click', () => { settings.set({ hide: !settings.
 // ───── roteador (hash) ─────
 let renderToken = 0;
 async function navigate(opts = {}) {
-  const name = (location.hash.replace(/^#\/?/, '') || 'inicio').split('?')[0];
-  const key = routes[name] ? name : 'inicio';
+  const name = (location.hash.replace(/^#\/?/, '') || 'contas').split('?')[0];
+  const key = routes[name] ? name : 'contas';
   const token = ++renderToken;
   document.querySelectorAll('.nav a[data-route]').forEach(a => { if (a.dataset.route === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const back = $('#back'); back.hidden = !routes[key].back; if (routes[key].back) back.setAttribute('href', `#/${routes[key].back}`);
@@ -38,13 +39,26 @@ async function navigate(opts = {}) {
   view.replaceChildren(el);
   if (appReady && !opts.static) view.focus({ preventScroll: true });
 }
-addEventListener('hashchange', () => navigate());
+addEventListener('hashchange', () => { closeSheet(); navigate(); });
 db.onChange(() => { if (appReady) navigate({ static: true }); });
-install.onChange(() => { if (appReady && /^(#\/?(inicio|mais)?)?$/.test(location.hash)) navigate({ static: true }); });
+install.onChange(() => { if (appReady && /^(#\/?(contas|ajustes)?)?$/.test(location.hash)) navigate({ static: true }); });
 let lastHide = settings.get().hide;
 settings.subscribe(st => { paintEye(); if (st.hide !== lastHide) { lastHide = st.hide; if (appReady) navigate({ static: true }); } });
 
-$('#btn-add').addEventListener('click', () => { buzz(10); entrySheet(); });
+$('#btn-add').addEventListener('click', () => { buzz(10); billSheet(); });
+
+// ───── contas mensais: mantém os próximos meses gerados; virada do dia atualiza vencidas ─────
+let day = util.todayISO(), topping = null;
+export function runTopUp() {
+  return topping ||= (async () => {
+    const { add, drop } = topUp(await db.list('bills', { includeDeleted: true }), util.todayISO());
+    if (add.length) await db.putMany('bills', add, { gen: true });
+    if (drop.length) { const now = new Date().toISOString(); await db.putMany('bills', drop.map(id => ({ id, deleted_at: now, series_ended: true }))); }
+  })().catch(e => console.error('contas mensais', e)).finally(() => { topping = null; });
+}
+function checkDay() { const t = util.todayISO(); if (t !== day) { day = t; runTopUp(); if (appReady) navigate({ static: true }); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDay(); });
+setInterval(checkDay, 60000);
 
 // ───── splash: só enquanto carrega, sem atraso artificial ─────
 async function startSplash() {
@@ -84,6 +98,7 @@ async function boot() {
   settings.apply(); paintEye();
   try { await db.getContext(); } catch (e) { console.error('IndexedDB indisponível', e); toast('Armazenamento local indisponível: os dados não serão salvos neste modo.'); }
   try { await lock.init({ onForgot: forgotSheet }); } catch (e) { console.error('bloqueio', e); }
+  await runTopUp();
   await navigate();
   appReady = true;
   sync.start().catch(() => {});
@@ -98,6 +113,7 @@ function paintSync(s) {
   const txt = { ok: 'Sincronizado', syncing: 'Sincronizando', offline: 'Sem conexão', error: 'Erro de sincronização', choose: 'Aguardando sua decisão', conflict: 'Conflito de família' }[s.status] || '';
   d.setAttribute('aria-label', `${txt}${s.pending ? ` · ${s.pending} pendente(s)` : ''}`); d.title = d.getAttribute('aria-label');
 }
-sync.onStatus(paintSync);
+let lastSt = '';
+sync.onStatus(s => { paintSync(s); if (s.status === 'ok' && lastSt !== 'ok') runTopUp(); lastSt = s.status; });
 window.prosperity = { db, settings, util, toast, openSheet, navigate };
 boot();

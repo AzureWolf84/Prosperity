@@ -17,6 +17,9 @@ export function toast(msg, action) {
   timer = setTimeout(() => { if (root.contains(t)) root.innerHTML = ''; }, action ? 6000 : 3500);
 }
 
+export const ERR = '<p class="err" role="alert" aria-live="assertive"></p>';
+export function showErr(el, msg, focusSel) { el.querySelector('.err').textContent = msg; if (focusSel) el.querySelector(focusSel)?.focus(); return false; }
+
 let current = null;
 /** Abre uma folha. Retorna { el, close }. Só uma por vez. */
 export function openSheet(html, { onClose } = {}) {
@@ -39,13 +42,3 @@ export function openSheet(html, { onClose } = {}) {
 }
 export const closeSheet = () => current?.close();
 
-/** Contador animado (easeOutCubic). Sem animação se "reduzir movimento" ou se o valor não mudou. */
-export function countUp(el, to, from = 0, ms = 900) {
-  const set = v => { el.textContent = String(Math.round(v)); };
-  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return set(to);
-  const t0 = performance.now();
-  (function step(t) {
-    const k = Math.min(1, (t - t0) / ms); set(from + (to - from) * (1 - Math.pow(1 - k, 3)));
-    if (k < 1 && el.isConnected) requestAnimationFrame(step); else set(to);
-  })(t0);
-}

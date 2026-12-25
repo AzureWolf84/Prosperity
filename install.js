@@ -42,7 +42,7 @@ export async function promptInstall() {
 export const dismissedBanner = () => { try { return localStorage.getItem('prosperity.installBanner') === '0'; } catch { return false; } };
 export const dismissBanner = () => { try { localStorage.setItem('prosperity.installBanner', '0'); } catch { /* sem storage */ } };
 
-/** Bloco HTML do cartão de instalação (usado na tela Mais). */
+/** Bloco HTML do cartão de instalação (usado na tela Ajustes). */
 export function cardHtml() {
   const s = state();
   if (s === 'installed') return `<section class="glass card"><h2 style="margin:0">App instalado</h2><p class="muted">O Prosperity já está na tela inicial deste aparelho.</p></section>`;

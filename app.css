@@ -153,3 +153,43 @@ html.soft #lock .box{visibility:hidden}
 .sync-dot.offline{background:var(--text-secondary)}.sync-dot.error,.sync-dot.conflict{background:var(--expense)}.sync-dot.choose,.sync-dot.warn{background:var(--warn)}
 @keyframes syncp{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.sync-dot.syncing{animation:none}}
+
+/* S1: contas a pagar */
+.fab{position:fixed;z-index:6;right:max(16px,calc(50vw - 244px));bottom:calc(76px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;border:0;display:grid;place-items:center;background:var(--gold-400);color:var(--petrol-900);box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer;transition:transform var(--dur-fast) var(--ease-out)}
+.fab svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.fab:active{transform:scale(.92)}
+.app{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+#toast{bottom:calc(144px + env(safe-area-inset-bottom))}
+.gh{padding:10px 0 2px;align-items:center}.gh h2{margin:0}.gh .money{font-weight:500}.gh .n{font-weight:400}
+.bill.row{align-items:center;padding:0;gap:12px}
+.bill .item{display:flex;align-items:center;min-height:60px}
+.bill .l b{display:inline;overflow-wrap:anywhere}.bill .l small{display:block;margin-top:2px}
+.bill.late .l small{color:var(--expense)}
+.check{width:44px;height:44px;flex:none;border:0;background:none;padding:0;display:grid;place-items:center;cursor:pointer;color:transparent;margin-left:-8px}
+.check svg{width:28px;height:28px;border:2px solid var(--text-secondary);border-radius:50%;padding:3px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.check:active svg,.check.on svg{background:var(--income);border-color:var(--income);color:var(--on-accent)}
+.bill.late .check:not(.on) svg{border-color:var(--expense)}
+.g-late{box-shadow:inset 4px 0 0 var(--expense-fill)}.g-today{box-shadow:inset 4px 0 0 var(--warn-fill)}
+.dot.sm{width:8px;height:8px}.dot.pd,.bars .pd{background:var(--income-fill)}.dot.op,.bars .op{background:var(--accent-soft)}
+.okc{color:var(--income)}p.late{margin:4px 0 0;font-size:14px}
+#period{margin-top:14px}#period button{padding-inline:4px}
+.foot{display:table;margin:4px auto 16px;font-size:13px;color:var(--text-primary);background:var(--glass-bg);padding:4px 12px;border-radius:999px}
+.pad{padding:0 0 14px}.nowrap{white-space:nowrap}.list.flush{padding:0;margin-top:8px}
+.bars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:8px}
+.bars button{font:inherit;font-size:12px;color:var(--text-secondary);background:none;border:0;border-radius:10px;padding:6px 0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}
+.bars button[aria-pressed="true"]{color:var(--text-primary);font-weight:600;background:rgba(127,127,127,.16)}
+.bars .col{height:96px;width:22px;display:flex;flex-direction:column;justify-content:flex-end;border-radius:4px;overflow:hidden;gap:2px}
+.bars .col i{display:block;flex:none}
+.legend{font-size:13px;color:var(--text-secondary);margin:8px 0 0;display:flex;align-items:center;gap:6px}.legend .op{margin-left:10px}
+.grid2>.field{min-width:0}.field input[type=date]{min-width:0;-webkit-appearance:none;appearance:none}
+.rc{margin-top:12px}.rc-l{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.rc-img{display:block;max-width:100%;max-height:52vh;margin:0 auto;border-radius:8px;background:#fff}
+.clip{width:16px;height:16px;fill:none;stroke:var(--accent-soft);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-left:4px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.bar-g{flex-wrap:nowrap;overflow-x:auto;margin:-4px -16px 10px;padding:4px 16px;scrollbar-width:none}.bar-g::-webkit-scrollbar{display:none}
+.chip{font:inherit;font-size:15px;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid transparent;background:var(--glass-bg);color:var(--text-primary);white-space:nowrap;cursor:pointer;flex:none}
+.sheet .chip{border-color:var(--text-secondary)}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--g)}
+.chip[aria-pressed="true"],.sheet .chip[aria-pressed="true"]{background:var(--g);color:#fff;border-color:var(--g);font-weight:600}.chip[aria-pressed="true"] i{background:#fff}
+.chip .alert{background:#B93A32;color:#fff;font-size:12px;min-width:20px;height:20px;border-radius:10px;display:grid;place-items:center;padding:0 5px}
+.chip.plus{color:var(--text-secondary)}
+.tint{box-shadow:inset 0 4px 0 0 var(--g)}

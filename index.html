@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Prosperity</title>
-<meta name="description" content="Finanças da família: controle de gastos e saúde financeira, mesmo sem internet.">
+<meta name="description" content="Contas a pagar da família: vencidas, a vencer e pagas, mesmo sem internet.">
 <meta name="theme-color" content="#0E4A57">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -50,19 +50,18 @@ try {
 
 <div class="app" id="app">
   <header class="top">
-    <div class="tl"><a id="back" class="icon-btn flat" hidden aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><h1 id="title">Início</h1></div>
+    <div class="tl"><a id="back" class="icon-btn flat" hidden aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><h1 id="title">Contas</h1></div>
     <div class="tr"><a id="sync-dot" class="sync-dot" href="#/conta" hidden></a><button id="btn-hide" class="icon-btn" type="button" aria-pressed="false" aria-label="Ocultar valores"></button></div>
   </header>
   <main id="view" tabindex="-1"></main>
 </div>
 
+<button type="button" class="fab" id="btn-add" aria-label="Nova conta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <nav class="nav" aria-label="Principal">
   <div class="in">
-    <a href="#/inicio" data-route="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z"/></svg><span>Início</span></a>
-    <a href="#/lancamentos" data-route="lancamentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Lançamentos</span></a>
-    <button type="button" class="fab-slot" id="btn-add" aria-label="Novo lançamento"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
-    <a href="#/saude" data-route="saude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Saúde</span></a>
-    <a href="#/mais" data-route="mais"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>Mais</span></a>
+    <a href="#/contas" data-route="contas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>Contas</span></a>
+    <a href="#/fluxo" data-route="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Fluxo</span></a>
+    <a href="#/ajustes" data-route="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Ajustes</span></a>
   </div>
 </nav>
 
