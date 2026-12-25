@@ -25,6 +25,11 @@ async function sb() {
   return client;
 }
 
+/** Cliente Supabase (carrega o SDK local sob demanda). */
+export const getClient = sb;
+/** Há sessão guardada neste aparelho? (não carrega o SDK nem usa a rede) */
+export function hasStoredSession() { try { return !!localStorage.getItem('prosperity.auth'); } catch { return false; } }
+
 /** Mensagens de erro em português, sem expor detalhes internos. */
 export function friendly(err) {
   const m = (err?.message || '').toLowerCase();

@@ -146,3 +146,10 @@ html.locked #sheet-root .sheet{z-index:1002}
 #lock .btn{width:100%}
 .linkbtn{background:none;border:0;color:var(--accent);text-decoration:underline;font:inherit;padding:8px;cursor:pointer;min-height:44px}
 html.soft #lock .box{visibility:hidden}
+
+.tr{display:flex;align-items:center;gap:10px}
+.sync-dot{width:12px;height:12px;border-radius:50%;background:var(--text-secondary);display:inline-block;box-shadow:0 0 0 3px var(--glass-bg)}
+.sync-dot.ok{background:var(--income)}.sync-dot.syncing{background:var(--gold);animation:syncp 1s ease-in-out infinite}
+.sync-dot.offline{background:var(--text-secondary)}.sync-dot.error,.sync-dot.conflict{background:var(--expense)}.sync-dot.choose,.sync-dot.warn{background:var(--warn)}
+@keyframes syncp{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.sync-dot.syncing{animation:none}}

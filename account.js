@@ -2,6 +2,7 @@
 import { esc } from './util.js';
 import { toast, buzz } from './ui.js';
 import * as auth from './auth.js';
+import * as sync from './sync.js';
 
 const fmtDate = iso => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 
@@ -45,7 +46,7 @@ function renderLogin(el, msg = '') {
   };
   el.querySelector('#a-form').addEventListener('submit', async e => {
     e.preventDefault(); const v = get(); if (!valid(v)) return;
-    try { await auth.signIn(v.email, v.pass); buzz(15); window.prosperity?.navigate({ static: true }); }
+    try { await auth.signIn(v.email, v.pass); buzz(15); sync.start({ force: true }); window.prosperity?.navigate({ static: true }); }
     catch (x) { fail(auth.friendly(x)); }
   });
   el.querySelector('#a-up').addEventListener('click', async () => {
@@ -53,7 +54,7 @@ function renderLogin(el, msg = '') {
     try {
       const d = await auth.signUp(v.email, v.pass);
       if (!d.session) return fail('Conta criada. Confirme seu e-mail e depois entre.');
-      buzz(15); window.prosperity?.navigate({ static: true });
+      buzz(15); sync.start({ force: true }); window.prosperity?.navigate({ static: true });
     } catch (x) { fail(auth.friendly(x)); }
   });
   el.querySelector('#a-reset').addEventListener('click', async () => {
@@ -88,7 +89,7 @@ function renderJoinOrCreate(el, s) {
     e.preventDefault();
     const name = el.querySelector('#c-name').value.trim(), me = el.querySelector('#c-me').value.trim();
     if (!name || !me) return;
-    try { await auth.createFamily(name, me); buzz(15); toast('Família criada.'); window.prosperity?.navigate({ static: true }); }
+    try { await auth.createFamily(name, me); buzz(15); toast('Família criada.'); sync.start({ force: true }); window.prosperity?.navigate({ static: true }); }
     catch (x) { toast(auth.friendly(x)); }
   });
   el.querySelector('#j-join').addEventListener('submit', async e => {
@@ -98,10 +99,10 @@ function renderJoinOrCreate(el, s) {
     try {
       const fid = await auth.joinFamily(code, me);
       if (!fid) return (el.querySelector('#j-err').textContent = 'Código inválido ou expirado.');
-      buzz(15); toast('Você entrou na família.'); window.prosperity?.navigate({ static: true });
+      buzz(15); toast('Você entrou na família.'); sync.start({ force: true }); window.prosperity?.navigate({ static: true });
     } catch (x) { el.querySelector('#j-err').textContent = auth.friendly(x); }
   });
-  el.querySelector('#a-out').addEventListener('click', async () => { await auth.signOut(); window.prosperity?.navigate({ static: true }); });
+  el.querySelector('#a-out').addEventListener('click', async () => { sync.stop(); await auth.signOut(); window.prosperity?.navigate({ static: true }); });
 }
 
 async function renderMember(el, s, m) {
@@ -120,8 +121,10 @@ async function renderMember(el, s, m) {
       <p class="muted">Conectado como ${esc(s.user.email || '')}</p>
       ${inviteHtml}
       <div class="actions"><button class="btn ghost" id="a-out" type="button">Sair desta conta</button></div>
-    </section>`;
-  el.querySelector('#a-out').addEventListener('click', async () => { await auth.signOut(); window.prosperity?.navigate({ static: true }); });
+    </section>
+    <section class="glass card" id="sync-card" aria-live="polite"></section>`;
+  bindSync(el);
+  el.querySelector('#a-out').addEventListener('click', async () => { sync.stop(); await auth.signOut(); window.prosperity?.navigate({ static: true }); });
   el.querySelector('#inv-new')?.addEventListener('click', async () => {
     try {
       const inv = await auth.createInvite();
@@ -129,4 +132,50 @@ async function renderMember(el, s, m) {
       buzz(10);
     } catch (x) { toast(auth.friendly(x)); }
   });
+}
+
+// ───── painel de sincronização ─────
+let unsub = null;
+const when = iso => iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '';
+function syncHtml(s) {
+  if (s.status === 'choose') return `
+    <h2 style="margin-top:0">Dados deste aparelho</h2>
+    <p>Este aparelho já tem <b>${s.localCount}</b> registro(s) salvos${s.msg ? ` e você entrou em “${esc(s.msg)}”` : ''}. O que fazer com eles?</p>
+    <p class="muted">Ao enviar, os dados saem do modo local: ficam gravados no servidor (Supabase) e visíveis a todos os membros da família.</p>
+    <div class="actions"><button class="btn" id="s-up" type="button">Enviar meus dados para a família</button></div>
+    <div class="actions"><button class="btn ghost" id="s-down" type="button">Descartar os daqui e baixar os da família</button></div>`;
+  if (s.status === 'conflict') return `<h2 style="margin-top:0">Sincronização</h2><p class="err" role="alert">${esc(s.msg)}</p>`;
+  if (s.status === 'nofamily' || s.status === 'off') return `<h2 style="margin-top:0">Sincronização</h2><p class="muted">Inativa. Os dados ficam só neste aparelho.</p>`;
+  const line = s.status === 'syncing' ? 'Sincronizando…'
+    : s.status === 'offline' ? 'Sem conexão. As alterações ficam salvas e serão enviadas quando voltar.'
+    : s.status === 'error' ? esc(s.msg || 'Falha ao sincronizar.')
+    : `Sincronizado${s.last ? ' às ' + when(s.last) : ''}.`;
+  return `
+    <h2 style="margin-top:0">Sincronização</h2>
+    <p class="${s.status === 'error' ? 'err' : ''}" role="status">${line}</p>
+    <p class="muted">${s.pending ? `${s.pending} alteração(ões) aguardando envio. ` : ''}${s.rejected ? `${s.rejected} recusada(s) pelo servidor. ` : ''}Tempo real: ${s.realtime ? 'ativo' : 'indisponível (atualiza a cada minuto)'}.</p>
+    <div class="actions">
+      <button class="btn" id="s-now" type="button"${s.status === 'syncing' ? ' disabled' : ''}>Sincronizar agora</button>
+      ${s.rejected ? '<button class="btn ghost" id="s-retry" type="button">Reenviar recusadas</button>' : ''}
+    </div>
+    <button class="linkbtn" id="s-full" type="button">Baixar tudo de novo</button>`;
+}
+function bindSync(el) {
+  const card = el.querySelector('#sync-card');
+  let armed = false, seen = false;
+  const paint = s => {
+    if (card.isConnected) seen = true; else if (seen) { unsub?.(); unsub = null; return; }     // a tela ainda não foi inserida no 1º desenho
+    card.innerHTML = syncHtml(s);
+    card.querySelector('#s-up')?.addEventListener('click', () => sync.resolveLink('upload'));
+    card.querySelector('#s-down')?.addEventListener('click', e => {
+      if (!armed) { armed = true; e.target.textContent = 'Toque de novo para confirmar o descarte'; return; }
+      sync.resolveLink('discard');
+    });
+    card.querySelector('#s-now')?.addEventListener('click', () => sync.syncNow());
+    card.querySelector('#s-retry')?.addEventListener('click', () => sync.retryRejected());
+    card.querySelector('#s-full')?.addEventListener('click', () => sync.resync());
+  };
+  unsub?.(); unsub = sync.onStatus(paint);
+  paint(sync.getStatus());
+  sync.start();
 }

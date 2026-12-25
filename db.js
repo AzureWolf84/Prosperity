@@ -172,13 +172,59 @@ export async function applyRemote(table, rows) {
     const store = tx.objectStore(table), ob = tx.objectStore('outbox');
     for (const r of rows) {
       const [loc, pend] = await Promise.all([req(store.get(r.id)), req(ob.get([table, r.id]))]);
-      if (loc && pend && loc.updated_at > r.updated_at) continue;     // edição local pendente é mais nova
-      if (loc && !pend && loc.updated_at > r.updated_at && (loc.seq || 0) >= (r.seq || 0)) continue;
+      if (loc && !pend && loc.seq === r.seq && loc.updated_at === r.updated_at) continue;     // já idêntica (releitura da sobreposição)
+      const newer = loc && Date.parse(loc.updated_at) > Date.parse(r.updated_at);
+      if (loc && pend && newer) continue;                                   // edição local pendente é mais nova
+      if (loc && !pend && newer && (loc.seq || 0) >= (r.seq || 0)) continue;
       store.put(r); applied++;
+      if (pend) ob.delete([table, r.id]);                                    // a versão do servidor é mais nova: descarta a edição pendente (a mais recente vence)
     }
   });
   if (applied) emit({ table, origin: 'remote', n: applied });
   return applied;
+}
+
+
+// ───── vínculo com a família e confirmações de envio (E8b) ─────
+export async function localCount() {
+  let n = 0;
+  for (const t of TABLES) n += (await list(t, { includeDeleted: true })).length;
+  return n;
+}
+
+/** Troca o contexto "local" pelo da família e enfileira TODAS as linhas locais para o primeiro envio. */
+export async function linkToFamily(family_id, user_id) {
+  const now = new Date().toISOString();
+  await run([...TABLES, 'outbox', 'kv'], 'readwrite', async tx => {
+    for (const t of TABLES) {
+      const st = tx.objectStore(t), rows = await req(st.getAll());
+      for (const r of rows) {
+        st.put({ ...r, family_id, created_by: r.created_by === 'local' ? user_id : r.created_by, updated_by: r.updated_by === 'local' ? user_id : r.updated_by, seq: 0 });
+        tx.objectStore('outbox').put({ table: t, id: r.id, op: 'upsert', ts: now });
+      }
+    }
+    tx.objectStore('kv').put({ family_id, user_id }, 'session');
+  });
+  emit({ origin: 'link' });
+}
+
+/** Apaga só os dados financeiros locais (tabelas, fila e histórico). Mantém PIN, tema e demais ajustes. */
+export async function clearData() {
+  await run([...TABLES, 'outbox', 'audit'], 'readwrite', tx => { for (const n of [...TABLES, 'outbox', 'audit']) tx.objectStore(n).clear(); });
+  emit({ origin: 'wipe' });
+}
+
+/** Grava as linhas devolvidas pelo servidor após um envio. Se a linha mudou localmente desde o envio, mantém a edição e só adota o seq. */
+export async function ackPush(table, items) {
+  assertTable(table);
+  await run([table, 'outbox'], 'readwrite', async tx => {
+    const store = tx.objectStore(table), ob = tx.objectStore('outbox');
+    for (const { row, ts } of items) {
+      const [loc, pend] = await Promise.all([req(store.get(row.id)), req(ob.get([table, row.id]))]);
+      if (pend && pend.ts !== ts) { if (loc) store.put({ ...loc, seq: Math.max(loc.seq || 0, row.seq || 0) }); continue; }
+      store.put(row); ob.delete([table, row.id]);
+    }
+  });
 }
 
 export async function wipeAll() {

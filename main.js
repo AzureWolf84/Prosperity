@@ -1,4 +1,5 @@
 import * as install from './install.js';
+import * as sync from './sync.js';
 import * as db from './db.js';
 import * as settings from './settings.js';
 import { routes } from './views.js';
@@ -85,8 +86,18 @@ async function boot() {
   try { await lock.init({ onForgot: forgotSheet }); } catch (e) { console.error('bloqueio', e); }
   await navigate();
   appReady = true;
+  sync.start().catch(() => {});
   hideSplash();
   registerSW();
 }
+function paintSync(s) {
+  const d = $('#sync-dot'); if (!d) return;
+  d.hidden = s.status === 'off' || s.status === 'nofamily';
+  const cls = s.status === 'ok' && (s.pending || s.rejected) ? 'warn' : s.status;
+  d.className = `sync-dot ${cls}`;
+  const txt = { ok: 'Sincronizado', syncing: 'Sincronizando', offline: 'Sem conexão', error: 'Erro de sincronização', choose: 'Aguardando sua decisão', conflict: 'Conflito de família' }[s.status] || '';
+  d.setAttribute('aria-label', `${txt}${s.pending ? ` · ${s.pending} pendente(s)` : ''}`); d.title = d.getAttribute('aria-label');
+}
+sync.onStatus(paintSync);
 window.prosperity = { db, settings, util, toast, openSheet, navigate };
 boot();
