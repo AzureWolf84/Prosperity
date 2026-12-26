@@ -10,6 +10,7 @@ import { accountRender } from './account.js';
 import { exportAll, importAll, billsWithReceipt } from './receipts.js';
 import { detailSheet, quickPay, fmtD, groupSheet, currentGroup } from './forms.js';
 import { pinSheet, wipeSheet } from './pin.js';
+import { icon, tile, groupIcon } from './icons.js';
 
 const hide = () => settings.get().hide;
 const money = c => `<span class="money">${esc(fmtMoney(c, { hide: hide() }))}</span>`;
@@ -21,7 +22,7 @@ const re = () => window.prosperity.navigate({ static: true });
 const segBtns = (o, cur) => o.map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${String(String(cur) === String(v))}">${t}</button>`).join('');
 
 let period = '30', month = null;
-const PERIODS = [['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['all', 'Todas']];
+const PERIODS = [['7', 'Próximos 7d'], ['30', 'Este mês (30d)'], ['90', '90 dias'], ['all', 'Todas']];
 
 let clips = new Set();
 const CLIP = '<svg class="clip" viewBox="0 0 24 24" role="img" aria-label="Com comprovante"><path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/></svg>';
@@ -36,11 +37,35 @@ function billRow(b, today, sub) {
 async function scoped() {
   const today = todayISO(), gs = await db.groups(), cur = currentGroup(gs), all = await db.list('bills'); clips = await billsWithReceipt();
   const late = new Map(); for (const b of all) if (B.statusOf(b, today) === 'late') late.set(b.group_id, (late.get(b.group_id) || 0) + 1);
-  const bar = `<div class="chips bar-g" role="group" aria-label="Grupo de contas" id="groups">${gs.map(g => { const n = g.id === cur.id ? 0 : late.get(g.id) || 0; return `<button type="button" class="chip" data-g="${esc(g.id)}" aria-pressed="${g.id === cur.id}" style="--g:${g.color}"${n ? ` aria-label="${esc(g.name)}, ${n} vencida(s)"` : ''}><i></i>${esc(g.name)}${n ? `<b class="alert">${n}</b>` : ''}</button>`; }).join('')}<button type="button" class="chip plus" id="g-new" aria-label="Novo grupo">+${gs.length === 1 ? ' Grupo' : ''}</button></div>`;
-  return { today, cur, bar, rows: all.filter(b => b.group_id === cur.id) };
+  const chips = gs.map((g, i) => { const n = g.id === cur.id ? 0 : late.get(g.id) || 0; return `<button type="button" class="chip" data-g="${esc(g.id)}" aria-pressed="${g.id === cur.id}" style="--g:${g.color}"${n ? ` aria-label="${esc(g.name)}, ${n} vencida(s)"` : ''}>${groupIcon(g, i)}<span>${esc(g.name)}</span>${n ? `<b class="alert">${n}</b>` : ''}</button>`; }).join('');
+  const bar = `<div class="groupbar" id="groups"><div class="segpill" role="group" aria-label="Grupo de contas">${chips}</div><button type="button" class="round" id="g-new" aria-label="Novo grupo">${icon('plus')}</button></div>`;
+  return { today, gs, cur, chips, bar, rows: all.filter(b => b.group_id === cur.id) };
 }
-function wireGroups(el) {
-  el.querySelector('#groups').addEventListener('click', e => { const g = e.target.closest('[data-g]'); if (e.target.closest('#g-new')) return groupSheet(); if (g) { settings.set({ group: g.dataset.g }); re(); } });
+const pickGroup = e => { const g = e.target.closest('[data-g]'); if (e.target.closest('#g-new')) { groupSheet(); return true; } if (g) { settings.set({ group: g.dataset.g }); re(); return true; } return false; };
+function wireGroups(el) { el.querySelector('#groups').addEventListener('click', pickGroup); }
+export async function groupPicker() {
+  const { chips } = await scoped();
+  const s = openSheet(`<h2>Grupo de contas</h2><div class="picker" id="groups">${chips}<button type="button" class="chip" id="g-new">${icon('plus', 'gi')}<span>Novo grupo</span></button></div>`);
+  s.el.querySelector('#groups').addEventListener('click', e => { if (e.target.closest('[data-g]')) s.close(); pickGroup(e); });
+}
+/** Avisos (todos os grupos): vencidas, de hoje e dos próximos 3 dias. Calculado no aparelho; não é notificação push. */
+export const alertsOf = (rows, today) => rows.filter(b => !b.deleted_at && !b.paid_on && b.due_on <= B.addDays(today, 3)).sort((a, b) => a.due_on.localeCompare(b.due_on));
+export async function alertsSheet() {
+  const today = todayISO(), gs = await db.groups(), rows = alertsOf(await db.list('bills'), today);
+  const s = openSheet(`<h2>Avisos</h2><p class="muted">Vencidas e a vencer em até 3 dias, de todos os grupos.</p><div class="list flush">${rows.map(b => `<button type="button" class="row item alert-row ${B.statusOf(b, today)}" data-open="${esc(b.id)}">${tile(b)}<span class="l"><b>${esc(b.name)}</b><small>${esc(B.dueText(b, today))} · ${esc(gs.find(g => g.id === b.group_id)?.name || '')}</small></span>${money(b.amount_cents)}</button>`).join('') || '<p class="muted pad">Nada vencido ou perto de vencer.</p>'}</div><div class="actions"><button class="btn ghost" data-close type="button">Fechar</button></div>`);
+  s.el.addEventListener('click', e => { const o = e.target.closest('[data-open]'); if (o) detailSheet(o.dataset.open); });
+}
+const badge = (b, today) => {
+  const st = B.statusOf(b, today);
+  return st === 'paid' ? `<span class="st ok">PAGO ${icon('check')}</span>` : st === 'late' ? '<span class="st late">Vencida</span>' : st === 'today' ? '<span class="st warn">Vence hoje</span>'
+    : B.diffDays(b.due_on, today) <= 7 ? '<span class="st warn">Aguardando</span>' : '<span class="st soft">Em aberto</span>';
+};
+function billCard(b, today) {
+  const st = B.statusOf(b, today), urgent = st === 'late' || st === 'today' || (st === 'soon' && B.diffDays(b.due_on, today) <= 7);
+  const [y, mo, d] = b.due_on.split('-'), short = y === today.slice(0, 4) ? `${d}/${mo}` : `${d}/${mo}/${y}`;
+  const sub = st === 'paid' ? `Vencimento ${short}` : st === 'late' ? `${esc(B.dueText(b, today))} · ${short}` : st === 'today' ? `Vence hoje, ${short}` : `Vence em ${short}`;
+  return `<article class="glass bcard ${st}">${tile(b)}<button type="button" class="bmain" data-open="${esc(b.id)}"><b>${esc(b.name)}</b> ${tags(b)}<span class="val">${money(B.valueOf(b))}</span><small>${sub}</small></button>
+    <div class="bside">${badge(b, today)}${b.paid_on ? '' : `<button type="button" class="paybtn${urgent ? ' hot' : ''}" data-pay="${esc(b.id)}" aria-label="Marcar ${esc(b.name)} como paga">${urgent ? 'PAGAR' : 'Pagar'}</button>`}</div></article>`;
 }
 const group = (title, rows, today, cls = '') => rows.length ? `<section class="glass card list ${cls}"><div class="between gh"><h2>${title} <span class="n">${rows.length}</span></h2>${money(B.sum(rows))}</div>${rows.map(b => billRow(b, today, `${esc(B.dueText(b, today))} · ${fmtD(b.due_on)}`)).join('')}</section>` : '';
 function wire(el) {
@@ -72,43 +97,69 @@ async function restore(file) {
   });
 }
 
+const eyeBtn = () => `<button type="button" class="eye" data-eye aria-pressed="${hide()}" aria-label="${hide() ? 'Mostrar valores' : 'Ocultar valores'}">${icon(hide() ? 'eyeoff' : 'eye')}</button>`;
+const ring = (pct, label) => `<div class="ring" role="img" aria-label="${pct}% ${label}"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27"/><circle class="v" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="${pct} 100"${pct ? '' : ' hidden'}/></svg><span><b>${pct}%</b>${label}</span></div>`;
+const pctOf = (a, b) => b ? Math.floor(a * 100 / b) : 0;
+
+/** Barras previsto × pago por mês, com a linha do que está em aberto. */
+function chart(months, sel) {
+  const W = 318, H = 150, max = Math.max(1, ...months.map(m => m.expected)), cw = W / months.length, y = v => H - 4 - v / max * (H - 18);
+  const pts = months.map((m, i) => [cw * i + cw / 2, y(m.openSum)]);
+  const line = pts.map((p, i) => i ? `C${(pts[i - 1][0] + cw / 2).toFixed(1)} ${pts[i - 1][1].toFixed(1)} ${(p[0] - cw / 2).toFixed(1)} ${p[1].toFixed(1)} ${p[0].toFixed(1)} ${p[1].toFixed(1)}` : `M${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+  const bar = (x, v, id) => v ? `<rect x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="13" height="${(H - 4 - y(v)).toFixed(1)}" rx="3" fill="url(#${id})"/>` : '';
+  const end = pts[pts.length - 1];
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35d6f0"/><stop offset="1" stop-color="#1a8fc0"/></linearGradient><linearGradient id="ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4cf29a"/><stop offset="1" stop-color="#1f9e72"/></linearGradient></defs>
+    ${[0, 1, 2, 3].map(i => `<path class="grid" d="M0 ${14 + i * 44}H${W}"/>`).join('')}
+    ${months.map((m, i) => (m.ym === sel ? `<rect class="hl" x="${cw * i + 4}" y="0" width="${cw - 8}" height="${H}" rx="8"/>` : '') + bar(cw * i + cw / 2 - 15, m.paidSum, 'gp') + bar(cw * i + cw / 2 + 2, m.expected, 'ge')).join('')}
+    <path class="trend" d="${line}"/><circle class="dotend" cx="${end[0]}" cy="${end[1]}" r="4"/></svg>
+    <div class="bars">${months.map(m => `<button type="button" data-ym="${m.ym}" aria-pressed="${m.ym === sel}" aria-label="${esc(monthLabel(m.ym))}: previsto ${esc(fmtMoney(m.expected, { hide: hide() }))}, pago ${esc(fmtMoney(m.paidSum, { hide: hide() }))}"><span class="m">${MES[Number(m.ym.slice(5)) - 1].slice(0, 3)}</span></button>`).join('')}</div></div>
+    <p class="legend"><i class="dot sm pd"></i> pago <i class="dot sm pv"></i> previsto <i class="ln"></i> em aberto</p>`;
+}
+
 export const routes = {
-  contas: { title: 'Contas', render: async el => {
-    const { today, cur, bar, rows } = await scoped(), g = B.openGroups(rows, today, period === 'all' ? null : Number(period));
-    const banner = install.state() === 'available' && !install.dismissedBanner() ? `<section class="glass card between" id="inst-banner"><div><b>Instale o Prosperity</b><p class="muted">Abre direto da tela inicial.</p></div><div class="nowrap"><button class="btn sm" id="inst-go" type="button">Instalar</button> <button class="btn ghost sm" id="inst-x" type="button" aria-label="Dispensar">Agora não</button></div></section>` : '';
-    const none = !g.late.length && !g.today.length && !g.soon.length;
-    el.innerHTML = `${bar}${banner}
-      <section class="glass card tint" style="--g:${cur.color}"><h2>A pagar${period === 'all' ? '' : ` até ${fmtD(B.addDays(today, Number(period)))}`}</h2><p class="big" id="total">${money(g.total)}</p>
-        ${g.late.length ? `<p class="late"><b>${money(B.sum(g.late))}</b> em ${g.late.length} conta(s) vencida(s)</p>` : none ? '' : '<p class="muted">Nenhuma conta vencida</p>'}
-        <div class="seg full" role="group" id="period" aria-label="Período">${segBtns(PERIODS, period)}</div></section>
-      ${group('Vencidas', g.late, today, 'g-late')}${group('Vencem hoje', g.today, today, 'g-today')}${group('A vencer', g.soon, today)}
-      ${none ? `<section class="glass card empty"><p><b>${rows.length ? 'Nada a pagar neste período' : 'Nenhuma conta neste grupo'}</b></p><p class="muted">${rows.length ? 'Escolha um período maior para ver as próximas.' : 'Toque em + para cadastrar a primeira.'}</p></section>` : ''}
+  contas: { title: 'Minhas Contas', render: async el => {
+    const { today, rows } = await scoped(), days = period === 'all' ? null : Number(period), g = B.openGroups(rows, today, days);
+    const open = [...g.late, ...g.today, ...g.soon], start = B.monthOf(today) + '-01', limit = days == null ? null : B.addDays(today, days);
+    const paid = rows.filter(b => !b.deleted_at && b.paid_on && b.due_on >= start && (!limit || b.due_on <= limit)).sort((a, b) => a.due_on.localeCompare(b.due_on));
+    const paidSum = B.sum(paid), pct = pctOf(paidSum, paidSum + g.total), next = [...g.today, ...g.soon, ...rows.filter(b => !b.deleted_at && !b.paid_on && b.due_on > (limit || '9999')).sort((a, b) => a.due_on.localeCompare(b.due_on))][0];
+    el.innerHTML = `<div class="segpill periods" role="group" id="period" aria-label="Período">${segBtns(PERIODS, period)}</div>
+      <section class="glass card summary"><div class="between"><h2>${next ? `Próximo vencimento: ${fmtD(next.due_on)}` : 'Sem próximos vencimentos'}</h2>${eyeBtn()}</div>
+        <p class="big" id="total">${money(g.total)}</p><div class="bar grad" role="img" aria-label="${pct}% pago no período"><i style="width:${pct}%"></i></div>
+        <p class="muted">${open.length ? `Falta${open.length > 1 ? 'm' : ''} ${open.length} conta${open.length > 1 ? 's' : ''} por pagar` : 'Nada a pagar neste período'} · ${pct}% pago</p>
+        ${g.late.length ? `<p class="late"><b>${money(B.sum(g.late))}</b> em ${g.late.length} conta(s) vencida(s)</p>` : ''}</section>
+      <div class="cards">${[...open, ...paid].map(b => billCard(b, today)).join('')}</div>
+      ${open.length || paid.length ? '' : `<section class="glass card empty"><p><b>${rows.length ? 'Nada neste período' : 'Nenhuma conta neste grupo'}</b></p><p class="muted">${rows.length ? 'Escolha um período maior para ver as próximas.' : 'Toque em + para cadastrar a primeira.'}</p></section>`}
       ${g.beyond ? `<p class="foot">Mais ${g.beyond} conta(s) depois deste período</p>` : ''}`;
     el.querySelector('#period').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { period = b.dataset.v; re(); } });
-    wireGroups(el); wire(el); bindInstall(el);
+    wire(el);
   } },
 
   fluxo: { title: 'Fluxo', render: async el => {
-    const { today, cur, bar, rows } = await scoped(); month ||= B.monthOf(today);
+    const { today, bar, rows } = await scoped(); month ||= B.monthOf(today);
     const f = B.monthFlow(rows, month, today), who = new Map(((await db.kvGet('members')) || []).map(m => [m.user_id, m.display_name]));
-    const months = Array.from({ length: 6 }, (_, i) => B.addMonths(month, i - 1)).map(ym => ({ ym, ...B.monthFlow(rows, ym, today) })), max = Math.max(1, ...months.map(m => m.expected));
+    const months = Array.from({ length: 6 }, (_, i) => B.addMonths(month, i - 1)).map(ym => ({ ym, ...B.monthFlow(rows, ym, today) }));
+    const pct = pctOf(f.paidSum, f.expected), openPct = f.expected ? 100 - pct : 0, name = MES[Number(month.slice(5)) - 1];
     const ahead = f.paid.filter(b => B.monthOf(b.paid_on) !== month), paidSub = b => `Paga em ${fmtD(b.paid_on)}${who.get(b.paid_by) ? ` por ${esc(who.get(b.paid_by))}` : ''} · venc. ${fmtD(b.due_on)}`;
-    const line = (l, v, c = '') => `<div class="row"><div class="l">${l}</div><b class="${c}">${money(v)}</b></div>`;
-    el.innerHTML = `${bar}
-      <div class="month glass"><button type="button" class="icon-btn flat" data-m="-1" aria-label="Mês anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <b aria-live="polite">${esc(monthLabel(month))}</b><button type="button" class="icon-btn flat" data-m="1" aria-label="Próximo mês"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
-      <section class="glass card list tint" style="--g:${cur.color}"><div class="gh"><h2>Contas que vencem no mês</h2></div>
-        ${line('Total previsto', f.expected)}${line('Já pago', f.paidSum, 'okc')}${line('Em aberto', f.openSum)}${f.late.length ? line('Vencido (dentro do em aberto)', f.lateSum, 'late') : ''}</section>
-      <section class="glass card"><h2>Previsão por mês</h2><div class="bars" role="group" aria-label="Previsão por mês">${months.map(m => `<button type="button" data-ym="${m.ym}" aria-pressed="${m.ym === month}" aria-label="${esc(monthLabel(m.ym))}: ${esc(fmtMoney(m.expected, { hide: hide() }))}, pago ${esc(fmtMoney(m.paidSum, { hide: hide() }))}">
-          <span class="v">${hide() ? '•••' : m.expected ? esc(short(m.expected)) : '–'}</span><span class="col"><i class="op" style="height:${(m.openSum / max * 100).toFixed(1)}%"></i><i class="pd" style="height:${(m.paidSum / max * 100).toFixed(1)}%"></i></span><span class="m">${MES[Number(m.ym.slice(5)) - 1].slice(0, 3)}</span></button>`).join('')}</div>
-        <p class="legend"><i class="dot sm pd"></i> pago <i class="dot sm op"></i> em aberto</p></section>
-      ${f.open.length ? group('Em aberto', f.open, today) : ''}
+    const critical = [...f.open, ...[...f.paid].sort((a, b) => b.paid_cents - a.paid_cents)].slice(0, 8);
+    const banner = install.state() === 'available' && !install.dismissedBanner() ? `<section class="glass card between" id="inst-banner"><div><b>Instale o Prosperity</b><p class="muted">Abre direto da tela inicial.</p></div><div class="nowrap"><button class="btn sm" id="inst-go" type="button">Instalar</button> <button class="btn ghost sm" id="inst-x" type="button" aria-label="Dispensar">Agora não</button></div></section>` : '';
+    el.innerHTML = `${bar}${banner}
+      <section class="hero"><div class="between"><h2>${icon('calendar')} Previsão de ${esc(name)}${month.slice(0, 4) === today.slice(0, 4) ? '' : ` ${month.slice(0, 4)}`}</h2>${eyeBtn()}</div>
+        <p class="big" data-k="previsto">${money(f.expected)}</p><p class="muted">Total previsto</p>
+        <div class="split"><div class="side"><span class="lbl ok">${icon('checkc')} Pago:</span><b data-k="pago">${money(f.paidSum)}</b><div class="bar grad"><i style="width:${pct}%"></i></div></div>
+          <div class="side"><span class="lbl warn">${icon('warn')} Em aberto:</span><b data-k="aberto">${money(f.openSum)}</b><div class="bar hot"><i style="width:${openPct}%"></i></div></div>${ring(pct, 'pago')}</div>
+        ${f.late.length ? `<p class="late">${money(f.lateSum)} já vencido, incluído no em aberto</p>` : ''}</section>
+      <section class="glass card"><div class="between head"><h2>Previsão por mês</h2><div class="nav-m"><button type="button" class="icon-btn flat flip" data-m="-1" aria-label="Mês anterior">${icon('chev')}</button><button type="button" class="icon-btn flat" data-m="1" aria-label="Próximo mês">${icon('chev')}</button></div></div>${chart(months, month)}</section>
+      <section class="glass card crit"><div class="between head"><h2>Contas críticas do mês</h2><button type="button" class="icon-btn flat" id="see-all" aria-label="Ver todas em Contas">${icon('chev')}</button></div>
+        ${critical.length ? `<div class="hscroll">${critical.map(b => { const st = B.statusOf(b, today); return `<button type="button" class="mini-b ${st}" data-open="${esc(b.id)}">${tile(b)}<span><b>${esc(b.name)}</b><span>${money(B.valueOf(b))}</span><small>${st === 'paid' ? 'Pago ✓' : st === 'late' ? 'Vencida' : st === 'today' ? 'Vence hoje' : 'Em aberto'}</small></span></button>`; }).join('')}</div>` : `<p class="muted pad">${rows.length ? 'Nenhuma conta vence neste mês.' : 'Nenhuma conta neste grupo. Toque em + para cadastrar.'}</p>`}</section>
+      ${group('Em aberto', f.open, today)}
       ${ahead.length ? `<section class="glass card list"><div class="between gh"><h2>Vencem neste mês, pagas em outro <span class="n">${ahead.length}</span></h2>${money(B.sum(ahead))}</div>${ahead.map(b => billRow(b, today, paidSub(b))).join('')}</section>` : ''}
-      <section class="glass card list"><div class="between gh"><h2>Pagamentos feitos no mês <span class="n">${f.payments.length}</span></h2>${money(f.cashOut)}</div>
+      <section class="glass card list"><div class="between gh"><h2>Pagamentos feitos no mês <span class="n">${f.payments.length}</span></h2><span data-k="caixa">${money(f.cashOut)}</span></div>
         ${f.payments.length ? f.payments.map(b => billRow(b, today, paidSub(b))).join('') : '<p class="muted pad">Nenhum pagamento neste mês.</p>'}</section>`;
     el.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { month = B.addMonths(month, Number(b.dataset.m)); re(); }));
     el.querySelectorAll('[data-ym]').forEach(b => b.addEventListener('click', () => { month = b.dataset.ym; re(); }));
-    wireGroups(el); wire(el);
+    el.querySelector('#see-all').addEventListener('click', () => { location.hash = '#/contas'; });
+    wireGroups(el); wire(el); bindInstall(el);
   } },
 
   ajustes: { title: 'Ajustes', render: async el => {
@@ -120,13 +171,13 @@ export const routes = {
         ${link('seguranca', 'Segurança', lock.isEnabled() ? 'PIN ativo' : 'PIN, digital ou rosto')}</section>
       <section class="glass card list"><div class="between gh"><h2>Grupos de contas</h2><button class="btn ghost sm" id="g-add" type="button">Novo</button></div>${gs.map(g => `<button type="button" class="row item" data-ge="${esc(g.id)}"><div class="l"><i class="dot" style="background:${g.color}"></i> ${esc(g.name)}</div>${CHEV}</button>`).join('')}</section>
       <section class="glass card list">
-        <div class="row"><div class="l"><b>Tema</b></div><div class="seg" role="group" data-key="theme">${segBtns([['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Escuro']], s.theme)}</div></div>
+        <div class="row"><div class="l"><b>Tema</b></div><div class="seg" role="group" data-key="theme">${segBtns([['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Auto']], s.theme)}</div></div>
         <div class="row"><div class="l"><b>Modo leve</b><small>Sem transparência, para aparelhos lentos</small></div><div class="seg" role="group" data-key="lite">${segBtns([['auto', 'Auto'], ['on', 'Ligado'], ['off', 'Desligado']], s.lite)}</div></div>
         ${sw('hide', 'Ocultar valores', 'Em todas as telas')}${sw('vibrate', 'Vibração', 'Ao salvar e pagar')}
         <div class="row"><div class="l"><b>Imagem de fundo</b><small>Só neste aparelho, no tema em uso</small></div><div class="nowrap"><button class="btn ghost sm" id="bg-set" type="button">Escolher</button> <button class="btn ghost sm" id="bg-clr" type="button">Padrão</button></div></div></section>
       <section class="glass card"><h2>Backup</h2><p class="muted">Arquivo com todas as contas e comprovantes, sem criptografia. Último: <b>${last ? esc(new Date(last).toLocaleString('pt-BR')) : 'nunca'}</b></p>
         <div class="actions"><button class="btn" id="bk" type="button">Baixar</button><button class="btn ghost" id="rs" type="button">Restaurar</button></div></section>
-      <p class="foot">Prosperity 2.0</p><input type="file" id="f-bg" accept="image/*" hidden><input type="file" id="f-rs" accept=".json,application/json" hidden>`;
+      <p class="foot">Prosperity 3.0</p><input type="file" id="f-bg" accept="image/*" hidden><input type="file" id="f-rs" accept=".json,application/json" hidden>`;
     const $ = q => el.querySelector(q);
     el.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; settings.set({ [g.dataset.key]: b.dataset.v }); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
     el.querySelectorAll('[data-sw]').forEach(i => i.addEventListener('change', () => settings.set({ [i.dataset.sw]: i.checked })));
@@ -173,4 +224,3 @@ export const routes = {
     });
   } },
 };
-function short(c) { const v = c / 100; return v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + ' mi' : v >= 1e4 ? Math.round(v / 1e3) + ' mil' : v >= 1e3 ? (v / 1e3).toFixed(1).replace('.', ',') + ' mil' : String(Math.round(v)); }

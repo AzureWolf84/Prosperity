@@ -1,10 +1,10 @@
 // Service worker: pré-cache atômico + cache-first. Nova versão só ativa quando o usuário aceita (evita mistura de módulos).
-const VERSION = 'prosperity-s1-2';
+const VERSION = 'prosperity-s2-1';
 const ASSETS = [
   './install.js', './sync.js', './auth.js', './account.js', './supabase-js-2.47.10.umd.js',
   './', './index.html', './manifest.webmanifest',
   './app.css', './tokens.css', './lottie_light.min.js', './splash.lottie.json',
-  './main.js', './db.js', './settings.js', './util.js', './ui.js', './views.js', './forms.js', './pin.js', './bills.js', './receipts.js', './lock.js',
+  './main.js', './db.js', './settings.js', './util.js', './ui.js', './views.js', './forms.js', './pin.js', './bills.js', './icons.js', './logo-dark.svg', './receipts.js', './lock.js',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './apple-touch-icon-180.png', './favicon-32.png',
 ];

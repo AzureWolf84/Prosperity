@@ -5,6 +5,7 @@ import { openSheet, closeSheet, toast, buzz, ERR, showErr } from './ui.js';
 import * as settings from './settings.js';
 import * as B from './bills.js';
 import * as R from './receipts.js';
+import { icon, groupIcon } from './icons.js';
 
 export const fmtD = iso => iso.split('-').reverse().join('/');
 const money = c => esc(fmtMoney(c, { hide: settings.get().hide }));
@@ -47,22 +48,32 @@ async function change(patches, msg, table = 'bills') {
 }
 
 // ───── nova / editar ─────
+const QUICK = [['Luz', 'bulb', '#ffd34d', 'Água, luz e gás'], ['Aluguel', 'house', '#ff9f43', 'Moradia'], ['Cartão', 'card', '#f5b041', 'Cartão'], ['Internet', 'globe', '#35c6f4', 'Internet e telefone'], ['Carro', 'car', '#ff6b7d', 'Transporte']];
 export async function billSheet(b = null) {
   const gs = await db.groups(), gid = b?.group_id || currentGroup(gs).id;
   const today = todayISO(), single = !b?.series_id, rep = b?.series_kind || 'once';
-  const s = openSheet(`<h2>${b ? 'Editar conta' : 'Nova conta'}</h2>
-    ${gs.length > 1 ? `<div class="field">Grupo<div class="chips" role="group" id="b-grp">${gs.map(g => `<button type="button" class="chip" data-v="${esc(g.id)}" aria-pressed="${g.id === gid}" style="--g:${g.color}"><i></i>${esc(g.name)}</button>`).join('')}</div></div>` : ''}
-    <label class="field">Nome<input id="b-name" maxlength="80" autocomplete="off" value="${esc(b?.name || '')}" placeholder="Ex.: Luz, aluguel, fatura do cartão"></label>
+  const REP = [['once', 'Única', 'repeat'], ['monthly', 'Mensal', 'calendar'], ['installment', 'Parcelada', 'calplus']];
+  const s = openSheet(`<div class="grab" aria-hidden="true"></div><div class="between nhead"><h2>${b ? 'Editar conta' : 'Nova conta'}</h2><button type="button" class="round" data-close aria-label="Fechar">${icon('x')}</button></div>
+    <div class="field"><span class="h">Selecione o grupo</span><div class="gcards" role="group" id="b-grp">${gs.map((g, i) => `<button type="button" class="gcard" data-v="${esc(g.id)}" aria-pressed="${g.id === gid}" style="--g:${g.color}">${groupIcon(g, i)}<span>${esc(g.name)}</span><i class="ok">${icon('check')}</i></button>`).join('')}</div></div>
+    <div class="field"><span class="h">O que você vai pagar?</span>${b ? '' : `<div class="quick" id="b-quick">${QUICK.map(([n, ic, c], i) => `<button type="button" data-q="${i}" style="--c:${c}">${icon(ic)}${n}</button>`).join('')}</div>`}
+      <input id="b-name" maxlength="80" autocomplete="off" value="${esc(b?.name || '')}" placeholder="Ex.: Aluguel do apartamento" aria-label="Nome da conta"></div>
     <div class="grid2">
-      <label class="field"><span id="b-al">Valor</span><input id="b-amt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${b ? raw(b.amount_cents) : ''}"></label>
-      <label class="field">Vencimento<input id="b-due" type="date" value="${b?.due_on || today}"></label></div>
-    ${single ? `<div class="field">Repetição<div class="seg full" role="group" id="b-rep">${[['once', 'Única'], ['monthly', 'Mensal'], ['installment', 'Parcelada']].map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === 'once'}">${t}</button>`).join('')}</div></div>
+      <label class="field vbox"><span class="top-l"><span id="b-al">Valor</span></span><span class="money-in">R$<input id="b-amt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${b ? raw(b.amount_cents) : ''}"></span></label>
+      <label class="field vbox"><span class="top-l">Vencimento ${icon('calendar')}</span><span class="datev"><b id="b-due-t"></b><input id="b-due" type="date" value="${b?.due_on || today}"></span><span class="hoje" id="b-hoje" hidden>Hoje</span></label></div>
+    ${single ? `<div class="field"><span class="h">Frequência de repetição</span><div class="freq" role="group" id="b-rep">${REP.map(([v, t, ic]) => `<button type="button" data-v="${v}" aria-pressed="${v === 'once'}">${icon(ic)}<span>${t}</span></button>`).join('')}</div></div>
     <div class="grid2" id="b-inst" hidden><label class="field">Parcela atual<input id="b-no" inputmode="numeric" maxlength="3" value="1"></label><label class="field">Total de parcelas<input id="b-tot" inputmode="numeric" maxlength="3" placeholder="12"></label></div>` : ''}
     <div class="row inline" id="b-est-row"${rep === 'monthly' ? '' : ' hidden'}><div class="l"><b>O valor varia</b><small>Luz, água: o app pede o valor ao pagar</small></div><label class="switch"><input type="checkbox" id="b-est"${b?.amount_estimated ? ' checked' : ''} aria-label="O valor varia"><i></i></label></div>
-    <div class="grid2"><label class="field">Categoria<select id="b-cat"><option value="">Nenhuma</option>${B.CATEGORIES.map(([c]) => `<option${b?.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-      <label class="field">Observação<input id="b-note" maxlength="300" autocomplete="off" value="${esc(b?.note || '')}"></label></div>
+    <div class="field"><span class="h">Categoria e anotações</span><select id="b-cat" class="pillsel" aria-label="Categoria"><option value="">Sem categoria</option>${B.CATEGORIES.map(([c]) => `<option${b?.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <label class="notebox">Anotação:<input id="b-note" maxlength="300" autocomplete="off" value="${esc(b?.note || '')}"></label></div>
     ${!single && !b.paid_on ? `<div class="field">Aplicar em<div class="seg full" role="group" id="b-scope"><button type="button" data-v="one" aria-pressed="true">Só esta</button><button type="button" data-v="all" aria-pressed="false">Esta e as próximas</button></div></div>` : ''}
-    ${ERR}<div class="actions"><button class="btn" id="b-save" type="button">Salvar</button><button class="btn ghost" data-close type="button">Cancelar</button></div>`);
+    <div class="foot-cta">${ERR}<button class="btn cta" id="b-save" type="button">${icon('checkc')} ${b ? 'Salvar alterações' : 'Adicionar conta'}</button></div><button class="linkbtn cancel" data-close type="button">Cancelar</button>`);
+  s.el.classList.add('billform');
+  const paintDue = () => { const v = s.el.querySelector('#b-due').value; s.el.querySelector('#b-due-t').textContent = v ? fmtD(v) : 'Escolher'; s.el.querySelector('#b-hoje').hidden = v !== today; };
+  paintDue(); ['input', 'change'].forEach(ev => s.el.querySelector('#b-due').addEventListener(ev, paintDue));
+  s.el.querySelector('#b-due').addEventListener('click', e => { try { e.target.showPicker?.(); } catch { /* navegador sem showPicker */ } });
+  s.el.querySelector('#b-quick')?.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; const [n, , , cat] = QUICK[t.dataset.q]; const name = s.el.querySelector('#b-name'); name.value = n; s.el.querySelector('#b-cat').value = cat;
+    s.el.querySelectorAll('#b-quick button').forEach(x => x.setAttribute('aria-pressed', String(x === t))); });
+  if (!b) s.el.querySelector('#b-name').blur();
   const el = s.el, $ = q => el.querySelector(q);
   let repeat = rep, scope = 'one', group_id = gid;
   const seg = (id, fn) => $(id)?.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; $(id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === t))); fn(t.dataset.v); });

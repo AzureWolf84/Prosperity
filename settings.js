@@ -2,11 +2,15 @@
 import { blobGet, blobSet, blobDel } from './db.js';
 
 const KEY = 'prosperity.settings.v1';
-const DEFAULTS = { theme: 'auto', lite: 'auto', hide: false, vibrate: true, group: '' };
+const DEFAULTS = { v: 2, theme: 'dark', lite: 'auto', hide: false, vibrate: true, group: '' };
 let state = { ...DEFAULTS };
 const subs = new Set();
 
-try { state = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* usa padrão */ }
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  if (saved.v !== 2) delete saved.theme;              // redesign: o escuro vira o padrão; Claro/Auto continuam em Ajustes
+  state = { ...DEFAULTS, ...saved };
+} catch { /* usa padrão */ }
 
 export const get = () => state;
 export function set(patch) {
@@ -34,7 +38,7 @@ export function apply() {
   if (state.theme === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', state.theme);
   r.classList.toggle('lite', liteActive());
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', effectiveTheme() === 'dark' ? '#06242C' : '#0E4A57');
+  if (meta) meta.setAttribute('content', effectiveTheme() === 'dark' ? '#0D1522' : '#0E4A57');
   applyBackground();
 }
 

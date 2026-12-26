@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Prosperity</title>
 <meta name="description" content="Contas a pagar da família: vencidas, a vencer e pagas, mesmo sem internet.">
-<meta name="theme-color" content="#0E4A57">
+<meta name="theme-color" content="#0D1522">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon-180.png">
@@ -18,7 +18,8 @@
 /* Aplica tema e Modo leve antes da primeira pintura (evita "piscar"). Falha silenciosa. */
 try {
   var s = JSON.parse(localStorage.getItem('prosperity.settings.v1') || '{}'), r = document.documentElement;
-  if (s.theme === 'light' || s.theme === 'dark') r.setAttribute('data-theme', s.theme);
+  var th = s.v === 2 ? s.theme : 'dark';
+  if (th === 'light' || th === 'dark') r.setAttribute('data-theme', th);
   var n = navigator, weak = (n.deviceMemory && n.deviceMemory <= 2) || (n.hardwareConcurrency && n.hardwareConcurrency <= 2) || (n.connection && n.connection.saveData);
   if (localStorage.getItem('prosperity.lock') === '1') r.classList.add('locked');
   if (s.lite === 'on' || ((s.lite === undefined || s.lite === 'auto') && weak)) r.classList.add('lite');
@@ -50,8 +51,10 @@ try {
 
 <div class="app" id="app">
   <header class="top">
-    <div class="tl"><a id="back" class="icon-btn flat" hidden aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><h1 id="title">Contas</h1></div>
-    <div class="tr"><a id="sync-dot" class="sync-dot" href="#/conta" hidden></a><button id="btn-hide" class="icon-btn" type="button" aria-pressed="false" aria-label="Ocultar valores"></button></div>
+    <div class="tl"><a id="back" class="icon-btn flat" hidden aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+      <a id="me" class="me" href="#/conta" aria-label="Conta e família"><span class="av" id="me-av">?</span><span id="me-n"></span></a><h1 id="title">Fluxo</h1></div>
+    <div class="brand" id="brand"><img src="logo-dark.svg" alt="" width="28" height="28"><span>Prosperity</span></div>
+    <div class="tr"><a id="sync-dot" class="sync-dot" href="#/conta" hidden></a><button id="grp-pill" class="pill" type="button" hidden></button><button id="btn-bell" class="icon-btn flat" type="button" aria-label="Avisos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></svg><b id="bell-n" hidden></b></button></div>
   </header>
   <main id="view" tabindex="-1"></main>
 </div>
@@ -59,9 +62,9 @@ try {
 <button type="button" class="fab" id="btn-add" aria-label="Nova conta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <nav class="nav" aria-label="Principal">
   <div class="in">
-    <a href="#/contas" data-route="contas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>Contas</span></a>
-    <a href="#/fluxo" data-route="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Fluxo</span></a>
-    <a href="#/ajustes" data-route="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Ajustes</span></a>
+    <a href="#/fluxo" data-route="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true" class="solid"><path d="M4 14h3.5v7H4zM10.25 9h3.5v12h-3.5zM16.500 4H20v17h-3.5z"/></svg><span>Fluxo</span></a>
+    <a href="#/contas" data-route="contas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg><span>Contas</span></a>
+    <a href="#/ajustes" data-route="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.8 10.1L22.4 10.4L22.4 13.6L19.8 13.9L18.9 16.1L20.5 18.2L18.2 20.5L16.1 18.9L13.9 19.8L13.6 22.4L10.4 22.4L10.1 19.8L7.9 18.9L5.8 20.5L3.5 18.2L5.1 16.1L4.2 13.9L1.6 13.6L1.6 10.4L4.2 10.1L5.1 7.9L3.5 5.8L5.8 3.5L7.9 5.1L10.1 4.2L10.4 1.6L13.6 1.6L13.9 4.2L16.1 5.1L18.2 3.5L20.5 5.8L18.9 7.9z"/><circle cx="12" cy="12" r="3"/></svg><span>Ajustes</span></a>
   </div>
 </nav>
 
