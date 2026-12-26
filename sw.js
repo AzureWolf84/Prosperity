@@ -1,5 +1,5 @@
 // Service worker: pré-cache atômico + cache-first. Nova versão só ativa quando o usuário aceita (evita mistura de módulos).
-const VERSION = 'prosperity-s2-1';
+const VERSION = 'prosperity-s2-2';
 const ASSETS = [
   './install.js', './sync.js', './auth.js', './account.js', './supabase-js-2.47.10.umd.js',
   './', './index.html', './manifest.webmanifest',

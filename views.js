@@ -177,7 +177,7 @@ export const routes = {
         <div class="row"><div class="l"><b>Imagem de fundo</b><small>Só neste aparelho, no tema em uso</small></div><div class="nowrap"><button class="btn ghost sm" id="bg-set" type="button">Escolher</button> <button class="btn ghost sm" id="bg-clr" type="button">Padrão</button></div></div></section>
       <section class="glass card"><h2>Backup</h2><p class="muted">Arquivo com todas as contas e comprovantes, sem criptografia. Último: <b>${last ? esc(new Date(last).toLocaleString('pt-BR')) : 'nunca'}</b></p>
         <div class="actions"><button class="btn" id="bk" type="button">Baixar</button><button class="btn ghost" id="rs" type="button">Restaurar</button></div></section>
-      <p class="foot">Prosperity 3.0</p><input type="file" id="f-bg" accept="image/*" hidden><input type="file" id="f-rs" accept=".json,application/json" hidden>`;
+      <p class="foot">Prosperity 3.0.1</p><input type="file" id="f-bg" accept="image/*" hidden><input type="file" id="f-rs" accept=".json,application/json" hidden>`;
     const $ = q => el.querySelector(q);
     el.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; settings.set({ [g.dataset.key]: b.dataset.v }); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
     el.querySelectorAll('[data-sw]').forEach(i => i.addEventListener('change', () => settings.set({ [i.dataset.sw]: i.checked })));
