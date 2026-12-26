@@ -7,7 +7,7 @@ import { groupIcon } from './icons.js';
 import * as util from './util.js';
 import { toast, openSheet, closeSheet, buzz, $ } from './ui.js';
 import { billSheet, currentGroup } from './forms.js';
-import { topUp, statusOf } from './bills.js';
+import { topUp, statusOf, openGroups } from './bills.js';
 import * as lock from './lock.js';
 import { forgotSheet } from './pin.js';
 
@@ -31,6 +31,17 @@ async function paintHeader(key) {
   $('#grp-pill').hidden = key !== 'contas';
 }
 
+// ───── Resumo para o Azure Den: até 2 KB neste navegador, só com a permissão dada no Den. Nada sai do aparelho. ─────
+async function denSummary() {
+  try {
+    if (!(localStorage.getItem('azure-den.resumo.ok') || '').split(' ').includes('prosperity')) return;
+    const today = util.todayISO(), g = openGroups(await db.list('bills'), today, 30), rows = [...g.late, ...g.today, ...g.soon], n = {};
+    for (const b of rows) { const x = b.due_on < today ? 'antes' : b.due_on; n[x] = [(n[x]?.[0] || 0) + 1, (n[x]?.[1] || 0) + b.amount_cents]; }
+    const d = { dia: today, n, lista: rows.slice(0, 12).map(b => [b.due_on, b.amount_cents, b.name.slice(0, 40)]) };
+    const k = 'azure-den.resumo.prosperity'; let s = JSON.stringify(d); while (s.length > 1900 && d.lista.length) { d.lista.pop(); s = JSON.stringify(d); } if (!(localStorage.getItem(k) || '').endsWith(s + '}')) localStorage.setItem(k, `{"v":1,"em":${Date.now()},"dados":${s}}`);
+  } catch { /* sem espaço ou sem acesso: o app segue igual */ }
+}
+
 // ───── roteador (hash) ─────
 let renderToken = 0;
 async function navigate(opts = {}) {
@@ -43,6 +54,7 @@ async function navigate(opts = {}) {
   const el = document.createElement('div'); el.className = opts.static ? 'screen static' : 'screen';
   try { await routes[key].render(el); } catch (err) { console.error(err); el.innerHTML = '<section class="glass card"><p>Não foi possível carregar esta tela.</p></section>'; }
   if (token !== renderToken) return;                 // navegação mais nova venceu
+  denSummary();
   view.replaceChildren(el);
   if (appReady && !opts.static) view.focus({ preventScroll: true });
 }
